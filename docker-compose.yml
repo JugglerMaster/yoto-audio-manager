@@ -4,11 +4,11 @@ services:
       context: .
       dockerfile: Dockerfile
     ports:
-      - "8000:8000"
+      - "8789:8000"
     env_file:
       - .env
     environment:
       - APP_ENV=prod
     volumes:
-      - ./data:/app/data
+      - ${YOTO_DATA_DIR:-./data}:/app/data
     restart: unless-stopped

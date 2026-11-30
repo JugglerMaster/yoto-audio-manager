@@ -51,7 +51,7 @@ cp .env.example .env
 docker compose up -d --build
 ```
 
-App: `http://192.168.1.33:8789` on the LAN, or `https://nasomv.tailc05f54.ts.net` over Tailscale (iPhone-trusted HTTPS; see `DEPLOY.md`). Data persists in `./data`.
+App: `http://192.168.1.33:8789` on the LAN, or `https://nasomv.tailc05f54.ts.net` over Tailscale (iPhone-trusted HTTPS; see `DEPLOY.md`). On NAS, data persists on the media drive at `/srv/dev-disk-by-uuid-4dcccb3a-e560-4c0f-8f7e-9aa204169738/storage/docker/yoto-audio-manager`, mounted at `/app/data`; local dev still uses `./data`.
 
 ## Importing Voice Memos
 

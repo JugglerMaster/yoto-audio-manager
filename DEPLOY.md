@@ -14,7 +14,6 @@ rsync -az --delete \
 
 ssh dadisc01@nasomv 'cd /home/dadisc01/yoto-audio-manager && \
   [ -f .env ] || cp .env.example .env && \
-  grep -q "\"8789:8000\"" docker-compose.yml || sed -i "s/\"8000:8000\"/\"8789:8000\"/" docker-compose.yml && \
   docker compose up -d --build'
 ```
 
@@ -29,6 +28,9 @@ UI_PASSWORD=<strong-random>
 MCP_BEARER_TOKEN=<strong-random>
 HELPER_BEARER_TOKEN=<strong-random>
 LOCAL_COMPUTE_ENABLED=false
+
+# Host path mounted at /app/data (SQLite DB + audio + transcripts)
+YOTO_DATA_DIR=/srv/dev-disk-by-uuid-4dcccb3a-e560-4c0f-8f7e-9aa204169738/storage/docker/yoto-audio-manager
 
 # Yoto publishing (optional until used)
 YOTO_CLIENT_ID=<yoto-client-id>
