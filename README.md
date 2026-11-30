@@ -10,8 +10,11 @@ Implemented slices:
 - Durable job queue with lease/heartbeat/complete/fail
 - Remote-helper-friendly audio download endpoint: `GET /api/jobs/{id}/audio?lease_token=...`
 - Transcript storage (text + segments + FTS5 index) and take transcript endpoints
-- React UI: library, job queue, transcript view, enqueue transcription
+- React UI: library, multi-file upload, job queue, transcript view, enqueue transcription
 - `yoto-helper` worker: `--mock` or real `faster-whisper` (if installed)
+- MCP Streamable HTTP server with read/analyze/staged-write tools
+- Saga/episode/segment/canon workspace and staged suggestions
+- Yoto MYO plan/auth/upload/transcode/create flow: agents stage only; UI approves and publishes
 - Docker Compose deployment for NAS
 
 ## Key defaults
@@ -77,6 +80,16 @@ yoto-helper --nas-url http://nasomv:8000 --token $HELPER_BEARER_TOKEN --mock
 yoto-helper --nas-url http://nasomv:8000 --token $HELPER_BEARER_TOKEN
 ```
 
+## Yoto publishing workflow
+
+1. Configure `YOTO_CLIENT_ID` (and `YOTO_CLIENT_SECRET` for confidential clients).
+2. In the UI, start device login or paste a refresh token.
+3. Stage a MYO plan from one or more take IDs (UI button or MCP `stage_yoto_publication`).
+4. A human approves the plan in the UI.
+5. The UI publishes: request upload URL, upload original audio, poll transcode, create content card.
+
+Yoto tokens are stored in the local SQLite database; keep the data volume private. MCP tools can stage plans but **cannot** approve or publish. Tests use `httpx.MockTransport` and never contact Yoto.
+
 ## Security notes
 
 - Do not expose publicly. For LAN, set strong `UI_PASSWORD`, `MCP_BEARER_TOKEN`, `HELPER_BEARER_TOKEN`.
@@ -86,8 +99,7 @@ yoto-helper --nas-url http://nasomv:8000 --token $HELPER_BEARER_TOKEN
 
 ## Next slices
 
-- Worker registration/capabilities, progress, cancel/requeue UI
-- Real faster-whisper packaging/profiles and GPU-aware helper docs
-- MCP server (Streamable HTTP) read/analyze/staged-write tools
-- Saga/episode/story workspace
-- Yoto OAuth + upload/transcode/publish
+- Job progress/log streaming and richer worker/job UI
+- Packaged/systemd helper service for GPU rig and ollm
+- Canon provenance/audit history and suggestion-to-canon apply tracking
+- TLS/reverse proxy configuration for LAN or remote access

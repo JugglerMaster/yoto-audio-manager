@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useState } from 'react'
-import { addSegment, cancelJob, createEpisode, createSaga, enqueueTranscription, getTranscript, getUiToken, importPath, Job, listCanon, listEpisodes, listJobs, listSagas, listSegments, listSuggestions, listTakes, listWorkers, proposeCanon, requeueJob, setCanonStatus, setSuggestionStatus, setUiToken, CanonFact, Episode, Saga, StorySegment, Suggestion, Take, Transcript, uploadFiles, Worker } from './lib/api'
+import { addSegment, approveYotoPublication, cancelJob, completeYotoDeviceAuth, createEpisode, createSaga, enqueueTranscription, getTranscript, getUiToken, getYotoAuthStatus, importPath, Job, listCanon, listEpisodes, listJobs, listSagas, listSegments, listSuggestions, listTakes, listWorkers, listYotoPublications, proposeCanon, publishYotoPublication, requeueJob, setCanonStatus, setSuggestionStatus, setUiToken, setYotoRefreshToken, stageYotoPublication, startYotoDeviceAuth, Take, Transcript, uploadFiles, CanonFact, Episode, Saga, StorySegment, Suggestion, Worker, YotoAuthStatus, YotoPublication } from './lib/api'
 
 function fmtDuration(seconds?: number | null) {
   if (!seconds && seconds !== 0) return '—'
@@ -24,6 +24,12 @@ export function App() {
   const [newSegmentText, setNewSegmentText] = useState('')
   const [newCanonTitle, setNewCanonTitle] = useState('')
   const [newCanonFact, setNewCanonFact] = useState('')
+  const [yotoAuth, setYotoAuth] = useState<YotoAuthStatus | null>(null)
+  const [yotoPublications, setYotoPublications] = useState<YotoPublication[]>([])
+  const [yotoTitle, setYotoTitle] = useState('')
+  const [yotoDescription, setYotoDescription] = useState('')
+  const [yotoTakeIds, setYotoTakeIds] = useState('')
+  const [yotoRefreshToken, setYotoRefreshToken] = useState('')
   const [selected, setSelected] = useState<Take | null>(null)
   const [transcript, setTranscript] = useState<Transcript | null>(null)
   const [q, setQ] = useState('')
@@ -35,8 +41,11 @@ export function App() {
 
   async function refresh(query = q, sagaId = selectedSagaId, episodeId = selectedEpisodeId) {
     try {
-      const [t, j, w, sg, sagaList] = await Promise.all([listTakes(query), listJobs(), listWorkers(), listSuggestions().catch(() => []), listSagas().catch(() => [])])
-      setTakes(t); setJobs(j); setWorkers(w); setSuggestions(sg); setSagas(sagaList); setNeedsAuth(false)
+      const [t, j, w, sg, sagaList, yAuth, yPubs] = await Promise.all([
+        listTakes(query), listJobs(), listWorkers(), listSuggestions().catch(() => []), listSagas().catch(() => []),
+        getYotoAuthStatus().catch(() => null), listYotoPublications().catch(() => []),
+      ])
+      setTakes(t); setJobs(j); setWorkers(w); setSuggestions(sg); setSagas(sagaList); setYotoAuth(yAuth); setYotoPublications(yPubs); setNeedsAuth(false)
       const activeSagaId = sagaId ?? (sagaList[0]?.id ?? null)
       setSelectedSagaId(activeSagaId)
       if (activeSagaId) {
@@ -289,6 +298,66 @@ export function App() {
                 </tbody>
               </table>
             </> : <p className="empty">Select a saga to manage canon.</p>}
+          </div>
+        </div>
+      </section>
+
+      <section className="panel">
+        <div className="row between"><h2>Yoto MYO publishing (human approval required)</h2><span className="mono">MCP stages only; UI publishes</span></div>
+        <div className="grid-2">
+          <div className="stack">
+            <h3>Authorization</h3>
+            <div className="mono">
+              client={yotoAuth?.client_id_configured ? 'configured' : 'missing'} ·
+              auth={yotoAuth?.authenticated ? 'yes' : 'no'} ·
+              scope={yotoAuth?.scope || '—'}
+            </div>
+            <div className="row">
+              <button disabled={busy} onClick={async () => { setBusy(true); try { await startYotoDeviceAuth(); setStatus('Yoto device login started'); await refresh() } catch (e) { setStatus(String(e)) } finally { setBusy(false) } }}>Start device login</button>
+              <button disabled={busy || !yotoAuth?.device_auth_pending} onClick={async () => { setBusy(true); try { await completeYotoDeviceAuth(); setStatus('Yoto login complete'); await refresh() } catch (e) { setStatus(String(e)) } finally { setBusy(false) } }}>Check login</button>
+            </div>
+            {yotoAuth?.device_auth_pending && <div className="stack">
+              <p>Enter this code at <a href={yotoAuth.device_verification_uri || '#'} target="_blank" rel="noreferrer">{yotoAuth.device_verification_uri}</a>:</p>
+              <strong className="mono" style={{fontSize: 20}}>{yotoAuth.device_user_code}</strong>
+            </div>}
+            <div className="row">
+              <input type="password" value={yotoRefreshToken} onChange={e => setYotoRefreshToken(e.target.value)} placeholder="Or paste refresh token" />
+              <button disabled={busy || !yotoRefreshToken.trim()} onClick={async () => { setBusy(true); try { await setYotoRefreshToken(yotoRefreshToken.trim()); setYotoRefreshToken(''); setStatus('Yoto refresh token saved'); await refresh() } catch (e) { setStatus(String(e)) } finally { setBusy(false) } }}>Save</button>
+            </div>
+          </div>
+          <div className="stack">
+            <h3>Stage a MYO card plan</h3>
+            <input value={yotoTitle} onChange={e => setYotoTitle(e.target.value)} placeholder="Card title" />
+            <input value={yotoDescription} onChange={e => setYotoDescription(e.target.value)} placeholder="Description (optional)" />
+            <div className="row">
+              <input value={yotoTakeIds} onChange={e => setYotoTakeIds(e.target.value)} placeholder="Take IDs, comma separated" />
+              <button disabled={busy} onClick={() => setYotoTakeIds(selected ? String(selected.id) : yotoTakeIds)}>Use selected</button>
+            </div>
+            <button disabled={busy || !yotoTitle.trim() || !yotoTakeIds.trim()} onClick={async () => {
+              const ids = yotoTakeIds.split(',').map(x => Number(x.trim())).filter(Boolean)
+              if (!ids.length) { setStatus('Enter at least one take ID'); return }
+              setBusy(true)
+              try { await stageYotoPublication(yotoTitle.trim(), ids, yotoDescription.trim()); setYotoTitle(''); setYotoDescription(''); setStatus('Yoto plan staged'); await refresh() }
+              catch (e) { setStatus(String(e)) } finally { setBusy(false) }
+            }}>Stage plan</button>
+            <table>
+              <thead><tr><th>Plan</th><th>Status</th><th>Card</th><th>Actions</th></tr></thead>
+              <tbody>
+                {yotoPublications.map(p => <tr key={p.id}>
+                  <td><div>{p.title}</div><div className="mono">{p.description}</div></td>
+                  <td><span className={`badge ${p.status}`}>{p.status}</span>{p.error && <div className="mono">{p.error}</div>}</td>
+                  <td className="mono">{p.card_id || '—'}</td>
+                  <td className="row">
+                    <button disabled={busy || p.status !== 'staged'} onClick={async () => { setBusy(true); try { await approveYotoPublication(p.id); await refresh() } finally { setBusy(false) } }}>Approve</button>
+                    <button disabled={busy || p.status !== 'approved'} onClick={async () => {
+                      if (!window.confirm(`Publish "${p.title}" to Yoto? This creates a MYO card.`)) return
+                      setBusy(true); try { await publishYotoPublication(p.id); setStatus('Published to Yoto'); await refresh() } catch (e) { setStatus(String(e)) } finally { setBusy(false) }
+                    }}>Publish</button>
+                  </td>
+                </tr>)}
+                {yotoPublications.length === 0 && <tr><td colSpan={4} className="empty">No Yoto plans.</td></tr>}
+              </tbody>
+            </table>
           </div>
         </div>
       </section>

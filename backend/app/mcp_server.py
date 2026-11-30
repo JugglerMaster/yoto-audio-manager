@@ -12,6 +12,9 @@ from app.services.jobs import enqueue_transcription, serialize_job
 from app.services.story import add_story_segment, create_episode, create_saga, list_canon_facts, list_episodes, list_sagas, list_story_segments, propose_canon_fact
 from app.services.suggestions import create_suggestion, list_suggestions
 from app.services.workers import list_workers
+from app.services.yoto import auth_status as yoto_auth_status_service
+from app.services.yoto import create_publication_plan, list_publications, serialize_publication
+from app.services.yoto_client import YotoError
 
 
 mcp = FastMCP("Yoto Audio Manager", instructions="Read/analyze/stage tools for Yoto audio library. Do not silently publish to Yoto.")
@@ -167,3 +170,27 @@ def propose_canon_fact_tool(saga_id: int, title: str, fact: str, source: str = "
 def list_canon_facts_tool(saga_id: int, status: str = "") -> list[dict]:
     with Session(engine) as session:
         return [{"id": c.id, "saga_id": c.saga_id, "status": c.status, "title": c.title, "fact": c.fact, "source": c.source} for c in list_canon_facts(session, saga_id, status=status or None)]
+
+
+@mcp.tool
+def yoto_auth_status() -> dict:
+    """Read Yoto auth status. Never returns tokens."""
+    with Session(engine) as session:
+        return yoto_auth_status_service(session)
+
+
+@mcp.tool
+def stage_yoto_publication(title: str, take_ids: list[int], description: str = "") -> dict:
+    """Stage a MYO card plan for human review. Does not approve or publish."""
+    try:
+        with Session(engine) as session:
+            pub = create_publication_plan(session, title=title, take_ids=take_ids, description=description)
+            return serialize_publication(pub)
+    except YotoError as exc:
+        return {"error": str(exc)}
+
+
+@mcp.tool
+def list_yoto_publications(limit: int = 50) -> list[dict]:
+    with Session(engine) as session:
+        return [serialize_publication(p) for p in list_publications(session, limit=min(limit, 200))]

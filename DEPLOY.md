@@ -29,6 +29,11 @@ UI_PASSWORD=<strong-random>
 MCP_BEARER_TOKEN=<strong-random>
 HELPER_BEARER_TOKEN=<strong-random>
 LOCAL_COMPUTE_ENABLED=false
+
+# Yoto publishing (optional until used)
+YOTO_CLIENT_ID=<yoto-client-id>
+YOTO_CLIENT_SECRET=<yoto-client-secret-if-confidential>
+YOTO_SCOPE=user:content:manage offline_access
 ```
 
 ## Helper (GPU rig / ollm)

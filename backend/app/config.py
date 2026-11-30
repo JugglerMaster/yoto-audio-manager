@@ -24,7 +24,14 @@ class Settings(BaseSettings):
     local_compute_max_concurrent_jobs: int = 1
 
     yoto_client_id: str = ""
+    yoto_client_secret: str = ""
     yoto_redirect_uri: str = "http://127.0.0.1:8787/callback"
+    yoto_login_base: str = "https://login.yotoplay.com"
+    yoto_api_base: str = "https://api.yotoplay.com"
+    yoto_audience: str = "https://api.yotoplay.com"
+    yoto_scope: str = "user:content:manage offline_access"
+    yoto_transcode_timeout_seconds: int = 120
+    yoto_transcode_poll_seconds: float = 1.0
 
     @property
     def cors_origins(self) -> list[str]:

@@ -165,3 +165,59 @@ export async function setCanonStatus(factId: number, status: string): Promise<Ca
   const params = new URLSearchParams({ status })
   return (await req(`/api/story/canon/${factId}/status?${params.toString()}`, { method: 'POST' })).json()
 }
+
+export type YotoAuthStatus = {
+  client_id_configured: boolean
+  authenticated: boolean
+  access_token_expires_at?: string | null
+  access_token_expired: boolean
+  scope?: string | null
+  device_auth_pending: boolean
+  device_user_code?: string | null
+  device_verification_uri?: string | null
+}
+
+export type YotoPublication = {
+  id: number
+  title: string
+  description: string
+  status: string
+  card_id?: string | null
+  error?: string | null
+  plan: any
+  content?: any | null
+  result?: any | null
+  created_at: string
+  updated_at: string
+  published_at?: string | null
+}
+
+export async function getYotoAuthStatus(): Promise<YotoAuthStatus> { return (await req('/api/yoto/auth/status')).json() }
+export async function startYotoDeviceAuth(): Promise<any> {
+  return (await req('/api/yoto/auth/device/start', { method: 'POST' })).json()
+}
+export async function completeYotoDeviceAuth(): Promise<YotoAuthStatus> {
+  return (await req('/api/yoto/auth/device/complete', { method: 'POST' })).json()
+}
+export async function setYotoRefreshToken(refreshToken: string): Promise<YotoAuthStatus> {
+  return (await req('/api/yoto/auth/refresh-token', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ refresh_token: refreshToken }),
+  })).json()
+}
+export async function listYotoPublications(): Promise<YotoPublication[]> { return (await req('/api/yoto/publications')).json() }
+export async function stageYotoPublication(title: string, takeIds: number[], description = ''): Promise<YotoPublication> {
+  return (await req('/api/yoto/publications/plan', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ title, take_ids: takeIds, description }),
+  })).json()
+}
+export async function approveYotoPublication(id: number): Promise<YotoPublication> {
+  return (await req(`/api/yoto/publications/${id}/approve`, { method: 'POST' })).json()
+}
+export async function publishYotoPublication(id: number): Promise<YotoPublication> {
+  return (await req(`/api/yoto/publications/${id}/publish`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ confirm: true }),
+  })).json()
+}
