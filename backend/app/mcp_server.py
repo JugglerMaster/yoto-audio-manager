@@ -9,6 +9,7 @@ from app.models.job import Job
 from app.models.take import Take
 from app.models.transcript import TranscriptSegment
 from app.services.jobs import enqueue_transcription, serialize_job
+from app.services.story import add_story_segment, create_episode, create_saga, list_canon_facts, list_episodes, list_sagas, list_story_segments, propose_canon_fact
 from app.services.suggestions import create_suggestion, list_suggestions
 from app.services.workers import list_workers
 
@@ -111,3 +112,58 @@ def list_suggestions_tool(status: str = "", limit: int = 50) -> list[dict]:
     with Session(engine) as session:
         items = list_suggestions(session, status=status or None, limit=min(limit, 200))
         return [{"id": i.id, "kind": i.kind, "status": i.status, "title": i.title, "body": i.body, "take_id": i.take_id, "source": i.source, "created_at": i.created_at.isoformat()} for i in items]
+
+
+@mcp.tool
+def create_saga_tool(title: str, description: str = "") -> dict:
+    """Create a saga container. Non-destructive."""
+    with Session(engine) as session:
+        s = create_saga(session, title, description)
+        return {"id": s.id, "title": s.title}
+
+
+@mcp.tool
+def list_sagas_tool() -> list[dict]:
+    with Session(engine) as session:
+        return [{"id": s.id, "title": s.title, "description": s.description, "status": s.status} for s in list_sagas(session)]
+
+
+@mcp.tool
+def create_episode_tool(saga_id: int, title: str, order_index: int = 0, summary: str = "") -> dict:
+    with Session(engine) as session:
+        e = create_episode(session, saga_id, title, order_index, summary)
+        return {"id": e.id, "saga_id": e.saga_id, "title": e.title, "order_index": e.order_index}
+
+
+@mcp.tool
+def list_episodes_tool(saga_id: int) -> list[dict]:
+    with Session(engine) as session:
+        return [{"id": e.id, "saga_id": e.saga_id, "title": e.title, "order_index": e.order_index, "status": e.status} for e in list_episodes(session, saga_id)]
+
+
+@mcp.tool
+def add_story_segment_tool(episode_id: int, text: str, take_id: int | None = None, transcript_segment_idx: int | None = None, order_index: int = 0, source: str = "ai_suggested", notes: str = "") -> dict:
+    """Add a story segment; defaults to ai_suggested source for agent-created content."""
+    with Session(engine) as session:
+        seg = add_story_segment(session, episode_id, text, take_id, transcript_segment_idx, order_index, source, notes)
+        return {"id": seg.id, "episode_id": seg.episode_id, "order_index": seg.order_index}
+
+
+@mcp.tool
+def list_story_segments_tool(episode_id: int) -> list[dict]:
+    with Session(engine) as session:
+        return [{"id": s.id, "episode_id": s.episode_id, "take_id": s.take_id, "transcript_segment_idx": s.transcript_segment_idx, "order_index": s.order_index, "text": s.text, "source": s.source} for s in list_story_segments(session, episode_id)]
+
+
+@mcp.tool
+def propose_canon_fact_tool(saga_id: int, title: str, fact: str, source: str = "mcp") -> dict:
+    """Stage a canon fact as proposed; never silently accept."""
+    with Session(engine) as session:
+        c = propose_canon_fact(session, saga_id, title, fact, source=source)
+        return {"id": c.id, "saga_id": c.saga_id, "status": c.status, "title": c.title}
+
+
+@mcp.tool
+def list_canon_facts_tool(saga_id: int, status: str = "") -> list[dict]:
+    with Session(engine) as session:
+        return [{"id": c.id, "saga_id": c.saga_id, "status": c.status, "title": c.title, "fact": c.fact, "source": c.source} for c in list_canon_facts(session, saga_id, status=status or None)]
