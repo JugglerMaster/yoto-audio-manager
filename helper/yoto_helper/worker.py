@@ -7,37 +7,62 @@ from typing import Optional
 import httpx
 
 
-def transcribe_file(path: Path, model_size: str = "small") -> dict:
+_MODEL_CACHE: dict[tuple[str, str, str], object] = {}
+
+
+def transcribe_file(path: Path, model_size: str = "small", device: str = "auto", compute_type: str = "int8") -> dict:
     try:
         from faster_whisper import WhisperModel
     except Exception as e:
         raise RuntimeError(
-            "faster-whisper is not installed. Install helper extras or use a mock worker."
+            "faster-whisper is not installed. Install with: pip install 'yoto-helper[whisper]'"
         ) from e
 
-    model = WhisperModel(model_size, device="auto", compute_type="int8")
+    key = (model_size, device, compute_type)
+    model = _MODEL_CACHE.get(key)
+    if model is None:
+        model = WhisperModel(model_size, device=device, compute_type=compute_type)
+        _MODEL_CACHE[key] = model
+
     segments_iter, info = model.transcribe(str(path), word_timestamps=False)
     segments = []
     parts = []
     for seg in segments_iter:
-        segments.append({"start": seg.start, "end": seg.end, "text": seg.text.strip()})
-        parts.append(seg.text.strip())
+        text = (seg.text or "").strip()
+        if not text:
+            continue
+        segments.append({"start": seg.start, "end": seg.end, "text": text})
+        parts.append(text)
     return {
-        "text": " ".join(p for p in parts if p),
+        "text": " ".join(parts),
         "segments": segments,
         "language": getattr(info, "language", None),
         "duration": getattr(info, "duration", None),
         "model": model_size,
+        "device": device,
+        "compute_type": compute_type,
     }
 
 
 class HelperWorker:
-    def __init__(self, nas_url: str, token: str = "", worker_id: str = "helper-1", poll_seconds: float = 5.0):
+    def __init__(
+        self,
+        nas_url: str,
+        token: str = "",
+        worker_id: str = "helper-1",
+        poll_seconds: float = 5.0,
+        model_size: str = "small",
+        device: str = "auto",
+        compute_type: str = "int8",
+    ):
         self.nas_url = nas_url.rstrip("/")
         self.worker_id = worker_id
         self.poll_seconds = poll_seconds
+        self.model_size = model_size
+        self.device = device
+        self.compute_type = compute_type
         headers = {"Authorization": f"Bearer {token}"} if token else {}
-        self.client = httpx.Client(base_url=self.nas_url, headers=headers, timeout=60.0)
+        self.client = httpx.Client(base_url=self.nas_url, headers=headers, timeout=120.0)
 
     def claim(self) -> Optional[dict]:
         r = self.client.post("/api/jobs/claim", json={"worker_id": self.worker_id, "job_types": ["transcribe"], "lease_seconds": 300})
@@ -66,6 +91,25 @@ class HelperWorker:
                     f.write(chunk)
         return path
 
+    def capabilities(self) -> dict:
+        caps = {
+            "worker_id": self.worker_id,
+            "os": os.name,
+            "platform": __import__("platform").platform(),
+            "python": __import__("platform").python_version(),
+            "profiles": ["mock", "draft-int8-cpu"],
+            "model": self.model_size,
+            "device": self.device,
+            "compute_type": self.compute_type,
+            "faster_whisper": False,
+        }
+        try:
+            import faster_whisper  # noqa: F401
+            caps["faster_whisper"] = True
+        except Exception:
+            pass
+        return caps
+
     def process_job(self, job: dict, mock: bool = False) -> None:
         job_id = job["id"]
         lease_token = job["lease_token"]
@@ -84,13 +128,14 @@ class HelperWorker:
                 }
             else:
                 tmp_path = self.download_audio(job_id, lease_token, suffix=suffix)
-                profile = payload.get("profile", "small")
-                model_size = "small"
+                profile = payload.get("profile", "")
+                model_size = self.model_size
                 if "tiny" in profile: model_size = "tiny"
                 elif "base" in profile: model_size = "base"
+                elif "small" in profile: model_size = "small"
                 elif "medium" in profile: model_size = "medium"
                 elif "large" in profile: model_size = "large-v3"
-                result = transcribe_file(tmp_path, model_size=model_size)
+                result = transcribe_file(tmp_path, model_size=model_size, device=self.device, compute_type=self.compute_type)
                 result["audio_name"] = audio_name
             self.complete(job_id, lease_token, result)
         except Exception as e:

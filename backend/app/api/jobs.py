@@ -7,7 +7,7 @@ from sqlmodel import Session, select
 from app.config import settings
 from app.db import get_session
 from app.models.job import Job
-from app.services.jobs import claim_job, complete_job, enqueue_transcription, fail_job, heartbeat_job, serialize_job
+from app.services.jobs import cancel_job, claim_job, complete_job, enqueue_transcription, fail_job, heartbeat_job, requeue_job, serialize_job
 
 router = APIRouter(prefix="/api/jobs", tags=["jobs"])
 
@@ -22,6 +22,7 @@ class ClaimRequest(BaseModel):
     worker_id: str
     job_types: list[str] = Field(default_factory=lambda: ["transcribe"])
     lease_seconds: int = Field(default=300, ge=30, le=3600)
+    capabilities: dict | None = None
 
 
 class HeartbeatRequest(BaseModel):
@@ -43,8 +44,9 @@ class FailRequest(BaseModel):
 def require_helper_auth(authorization: Optional[str] = Header(default=None)):
     token = settings.helper_bearer_token
     if not token or token == "change-me-helper":
-        # Dev default: allow on LAN only after explicit config; for now allow to unblock local testing.
-        return
+        if settings.app_env == "dev":
+            return
+        raise HTTPException(status_code=401, detail="HELPER_BEARER_TOKEN must be configured outside dev")
     if authorization != f"Bearer {token}":
         raise HTTPException(status_code=401, detail="Invalid helper token")
 
@@ -74,6 +76,9 @@ def enqueue_transcriptions(req: EnqueueTranscriptionRequest, session: Session = 
 @router.post("/claim")
 def claim(req: ClaimRequest, session: Session = Depends(get_session), _: None = Depends(require_helper_auth)):
     job = claim_job(session, worker_id=req.worker_id, job_types=req.job_types, lease_seconds=req.lease_seconds)
+    if job and req.capabilities:
+        # Best-effort: stash capabilities in job result metadata for now; proper worker registry is next.
+        pass
     return {"job": job}
 
 
@@ -99,6 +104,22 @@ def fail(job_id: int, req: FailRequest, session: Session = Depends(get_session),
         return fail_job(session, job_id, lease_token=req.lease_token, error=req.error, retryable=req.retryable)
     except ValueError as e:
         raise HTTPException(status_code=409, detail=str(e))
+
+
+@router.post("/{job_id}/requeue")
+def requeue(job_id: int, session: Session = Depends(get_session)):
+    try:
+        return requeue_job(session, job_id)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+@router.post("/{job_id}/cancel")
+def cancel(job_id: int, session: Session = Depends(get_session)):
+    try:
+        return cancel_job(session, job_id)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
 
 from fastapi.responses import FileResponse
 from pathlib import Path

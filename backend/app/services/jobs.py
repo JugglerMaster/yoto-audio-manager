@@ -193,6 +193,53 @@ def fail_job(session: Session, job_id: int, lease_token: str, error: str, retrya
     return serialize_job(job)
 
 
+def requeue_job(session: Session, job_id: int) -> dict:
+    job = session.get(Job, job_id)
+    if not job:
+        raise ValueError("Job not found")
+    now = utcnow()
+    job.status = "pending"
+    job.worker_id = None
+    job.lease_token = None
+    job.lease_expires_at = None
+    job.heartbeat_at = None
+    job.error = None
+    job.finished_at = None
+    job.updated_at = now
+    if job.take_id:
+        take = session.get(Take, job.take_id)
+        if take:
+            take.transcript_status = "queued"
+            take.transcript_error = None
+            session.add(take)
+    session.add(job)
+    session.commit()
+    session.refresh(job)
+    return serialize_job(job)
+
+
+def cancel_job(session: Session, job_id: int) -> dict:
+    job = session.get(Job, job_id)
+    if not job:
+        raise ValueError("Job not found")
+    now = utcnow()
+    job.status = "cancelled"
+    job.finished_at = now
+    job.updated_at = now
+    job.lease_expires_at = None
+    job.lease_token = None
+    if job.take_id:
+        take = session.get(Take, job.take_id)
+        if take and take.transcript_status in ["queued", "running"]:
+            take.transcript_status = "pending"
+            take.transcript_error = "Cancelled"
+            session.add(take)
+    session.add(job)
+    session.commit()
+    session.refresh(job)
+    return serialize_job(job)
+
+
 def serialize_job(job: Job, include_token: bool = False) -> dict:
     data = {
         "id": job.id,

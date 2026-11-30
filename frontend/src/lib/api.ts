@@ -69,6 +69,18 @@ export async function listJobs(): Promise<Job[]> {
   return res.json()
 }
 
+export async function requeueJob(jobId: number): Promise<Job> {
+  const res = await fetch(`/api/jobs/${jobId}/requeue`, { method: 'POST' })
+  if (!res.ok) throw new Error(await res.text())
+  return res.json()
+}
+
+export async function cancelJob(jobId: number): Promise<Job> {
+  const res = await fetch(`/api/jobs/${jobId}/cancel`, { method: 'POST' })
+  if (!res.ok) throw new Error(await res.text())
+  return res.json()
+}
+
 export async function enqueueTranscription(takeIds: number[]): Promise<any> {
   const res = await fetch('/api/jobs/transcribe', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },

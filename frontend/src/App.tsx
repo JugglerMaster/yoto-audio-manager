@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useState } from 'react'
-import { enqueueTranscription, getTranscript, importPath, Job, listJobs, listTakes, Take, Transcript, uploadFile } from './lib/api'
+import { cancelJob, enqueueTranscription, getTranscript, importPath, Job, listJobs, listTakes, requeueJob, Take, Transcript, uploadFile } from './lib/api'
 
 function fmtDuration(seconds?: number | null) {
   if (!seconds && seconds !== 0) return '—'
@@ -138,10 +138,21 @@ export function App() {
           </div>}
           <h3>Recent jobs</h3>
           <table>
-            <thead><tr><th>ID</th><th>Take</th><th>Status</th><th>Worker</th></tr></thead>
+            <thead><tr><th>ID</th><th>Take</th><th>Status</th><th>Worker</th><th>Actions</th></tr></thead>
             <tbody>
-              {jobs.map(j => <tr key={j.id}><td>{j.id}</td><td>{j.take_id}</td><td><span className={`badge ${j.status}`}>{j.status}</span></td><td className="mono">{j.worker_id || '—'}</td></tr>)}
-              {jobs.length === 0 && <tr><td colSpan={4} className="empty">No jobs.</td></tr>}
+              {jobs.map(j => (
+                <tr key={j.id}>
+                  <td>{j.id}</td>
+                  <td>{j.take_id}</td>
+                  <td><span className={`badge ${j.status}`}>{j.status}</span><div className="mono">{j.error || ''}</div></td>
+                  <td className="mono">{j.worker_id || '—'}</td>
+                  <td className="row">
+                    <button disabled={busy} onClick={async () => { setBusy(true); try { await requeueJob(j.id); await refresh() } finally { setBusy(false) } }}>Retry</button>
+                    <button disabled={busy} onClick={async () => { setBusy(true); try { await cancelJob(j.id); await refresh() } finally { setBusy(false) } }}>Cancel</button>
+                  </td>
+                </tr>
+              ))}
+              {jobs.length === 0 && <tr><td colSpan={5} className="empty">No jobs.</td></tr>}
             </tbody>
           </table>
         </div>
