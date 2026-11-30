@@ -75,3 +75,5 @@ Mock mode: `yoto-helper --mock --once`.
 
 MCP endpoint: `https://nasomv.tailc05f54.ts.net/mcp/` (or `http://192.168.1.33:8789/mcp/` on LAN), Streamable HTTP, `Authorization: Bearer <MCP_BEARER_TOKEN>`.
 Tools are read/analyze/staged-enqueue only; no silent Yoto publish/canon mutation.
+
+The bearer token is **static and permanent** rather than short-lived (see `docs/mcp-static-token.md`). The token lives in `.env` on the NAS and is carried locally in `~/.config/opencode/yoto-mcp-token` (`{file:...}` substitution in the global OpenCode config). To rotate it: replace the token on the NAS and locally, restart the app, and confirm `opencode mcp list` still connects.
