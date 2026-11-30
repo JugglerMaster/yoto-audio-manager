@@ -1,4 +1,5 @@
 import { FormEvent, useEffect, useState } from 'react'
+import { TranscriptReader } from './TranscriptReader'
 import { addSegment, approveYotoPublication, cancelJob, completeYotoDeviceAuth, createEpisode, createSaga, enqueueTranscription, getTranscript, getUiToken, getYotoAuthStatus, importPath, Job, listCanon, listEpisodes, listJobs, listSagas, listSegments, listSuggestions, listTakes, listWorkers, listYotoPublications, proposeCanon, publishYotoPublication, requeueJob, setCanonStatus, setSuggestionStatus, setUiToken, setYotoRefreshToken, stageYotoPublication, startYotoDeviceAuth, Take, Transcript, uploadFiles, CanonFact, Episode, Saga, StorySegment, Suggestion, Worker, YotoAuthStatus, YotoPublication } from './lib/api'
 
 function fmtDuration(seconds?: number | null) {
@@ -117,6 +118,7 @@ export function App() {
 
   async function onSelect(take: Take) {
     setSelected(take)
+    setTranscript(null)
     setTranscript(await getTranscript(take.id).catch(() => null))
   }
 
@@ -214,7 +216,7 @@ export function App() {
             <div><strong>{selected.title}</strong></div>
             <div className="mono">status={transcript?.status || selected.transcript_status} model={transcript?.model || '—'} lang={transcript?.language || '—'}</div>
             {transcript?.error && <p className="error">{transcript.error}</p>}
-            <pre className="transcript">{transcript?.text || 'No transcript yet. Queue a job and run a helper.'}</pre>
+            <TranscriptReader transcript={transcript} title={selected.title} />
           </div>}
           <h3>Workers</h3>
           <table>

@@ -10,7 +10,7 @@ Implemented slices:
 - Durable job queue with lease/heartbeat/progress logs/complete/fail
 - Remote-helper-friendly audio download endpoint: `GET /api/jobs/{id}/audio?lease_token=...`
 - Transcript storage (text + segments + FTS5 index) and take transcript endpoints
-- React UI: library, multi-file upload, job queue, transcript view, enqueue transcription
+- React UI: library, multi-file upload, job queue, full transcript reader (text/timestamps/search/copy/download), enqueue transcription
 - `yoto-helper` worker: `--mock` or real `faster-whisper` (if installed)
 - MCP Streamable HTTP server with read/analyze/staged-write tools
 - Saga/episode/segment/canon workspace and staged suggestions

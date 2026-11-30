@@ -34,3 +34,15 @@ tr.selected { background: #eff6ff; }
 .progress { height: 6px; width: 120px; background: #e5e7eb; border-radius: 999px; overflow: hidden; margin-top: 6px; }
 .progress > div { height: 100%; background: #2563eb; }
 details.mono pre { white-space: pre-wrap; margin: 6px 0 0; }
+
+.wrap { flex-wrap: wrap; }
+.segmented { display: inline-flex; border: 1px solid #d1d5db; border-radius: 8px; overflow: hidden; }
+.segmented button { border-radius: 0; background: white; color: #374151; }
+.segmented button.active { background: #2563eb; color: white; }
+.transcript-toolbar input { min-width: 220px; }
+.transcript-body { background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 8px; padding: 12px; max-height: 520px; overflow: auto; }
+.transcript-body p { margin: 0 0 8px; line-height: 1.5; }
+.transcript-body mark { background: #fde68a; padding: 0 1px; }
+.segment-list { list-style: none; margin: 0; padding: 8px 12px; }
+.segment-list li { display: grid; grid-template-columns: 80px 1fr; gap: 12px; padding: 6px 0; border-bottom: 1px solid #e5e7eb; line-height: 1.5; }
+.segment-time { white-space: nowrap; color: #2563eb; }
