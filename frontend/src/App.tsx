@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useState } from 'react'
-import { importPath, listTakes, Take, uploadFile } from './lib/api'
+import { enqueueTranscription, getTranscript, importPath, Job, listJobs, listTakes, Take, Transcript, uploadFile } from './lib/api'
 
 function fmtDuration(seconds?: number | null) {
   if (!seconds && seconds !== 0) return '—'
@@ -10,16 +10,29 @@ function fmtDuration(seconds?: number | null) {
 
 export function App() {
   const [takes, setTakes] = useState<Take[]>([])
+  const [jobs, setJobs] = useState<Job[]>([])
+  const [selected, setSelected] = useState<Take | null>(null)
+  const [transcript, setTranscript] = useState<Transcript | null>(null)
   const [q, setQ] = useState('')
   const [path, setPath] = useState('')
   const [status, setStatus] = useState('')
   const [busy, setBusy] = useState(false)
 
   async function refresh(query = q) {
-    setTakes(await listTakes(query))
+    const [t, j] = await Promise.all([listTakes(query), listJobs().catch(() => [])])
+    setTakes(t); setJobs(j)
+    if (selected) {
+      const next = t.find(x => x.id === selected.id) || null
+      setSelected(next)
+      if (next) setTranscript(await getTranscript(next.id).catch(() => null))
+    }
   }
 
   useEffect(() => { refresh('').catch(e => setStatus(String(e))) }, [])
+  useEffect(() => {
+    const id = setInterval(() => { refresh().catch(() => {}) }, 5000)
+    return () => clearInterval(id)
+  }, [q, selected?.id])
 
   async function onSearch(e: FormEvent) {
     e.preventDefault()
@@ -49,6 +62,21 @@ export function App() {
       await refresh()
     } catch (err) { setStatus(String(err)) }
     finally { setBusy(false); e.target.value = '' }
+  }
+
+  async function onTranscribe(take: Take) {
+    setBusy(true); setStatus(`Enqueueing transcription for ${take.title}...`)
+    try {
+      await enqueueTranscription([take.id])
+      setStatus(`Queued transcription for ${take.title}`)
+      await refresh()
+    } catch (err) { setStatus(String(err)) }
+    finally { setBusy(false) }
+  }
+
+  async function onSelect(take: Take) {
+    setSelected(take)
+    setTranscript(await getTranscript(take.id).catch(() => null))
   }
 
   return (
@@ -81,23 +109,42 @@ export function App() {
         {status && <p className="status">{status}</p>}
       </section>
 
-      <section className="panel">
-        <div className="row between"><h2>Library</h2><span>{takes.length} items</span></div>
-        <table>
-          <thead><tr><th>Title</th><th>Recorded</th><th>Duration</th><th>Transcript</th><th>File</th></tr></thead>
-          <tbody>
-            {takes.map(t => (
-              <tr key={t.id}>
-                <td>{t.title}</td>
-                <td>{t.recorded_at ? new Date(t.recorded_at).toLocaleString() : '—'}</td>
-                <td>{fmtDuration(t.duration_seconds)}</td>
-                <td><span className={`badge ${t.transcript_status}`}>{t.transcript_status}</span></td>
-                <td className="mono">{t.original_filename}</td>
-              </tr>
-            ))}
-            {takes.length === 0 && <tr><td colSpan={5} className="empty">No takes imported yet.</td></tr>}
-          </tbody>
-        </table>
+      <section className="panel grid-2">
+        <div>
+          <div className="row between"><h2>Library</h2><span>{takes.length} items</span></div>
+          <table>
+            <thead><tr><th>Title</th><th>Duration</th><th>Transcript</th><th>Actions</th></tr></thead>
+            <tbody>
+              {takes.map(t => (
+                <tr key={t.id} className={selected?.id === t.id ? 'selected' : ''} onClick={() => onSelect(t)}>
+                  <td><div>{t.title}</div><div className="mono">{t.original_filename}</div></td>
+                  <td>{fmtDuration(t.duration_seconds)}</td>
+                  <td><span className={`badge ${t.transcript_status}`}>{t.transcript_status}</span></td>
+                  <td><button disabled={busy} onClick={(e) => { e.stopPropagation(); onTranscribe(t) }}>Transcribe</button></td>
+                </tr>
+              ))}
+              {takes.length === 0 && <tr><td colSpan={4} className="empty">No takes imported yet.</td></tr>}
+            </tbody>
+          </table>
+        </div>
+        <div>
+          <h2>Transcript</h2>
+          {!selected && <p className="empty">Select a take.</p>}
+          {selected && <div className="stack">
+            <div><strong>{selected.title}</strong></div>
+            <div className="mono">status={transcript?.status || selected.transcript_status} model={transcript?.model || '—'} lang={transcript?.language || '—'}</div>
+            {transcript?.error && <p className="error">{transcript.error}</p>}
+            <pre className="transcript">{transcript?.text || 'No transcript yet. Queue a job and run a helper.'}</pre>
+          </div>}
+          <h3>Recent jobs</h3>
+          <table>
+            <thead><tr><th>ID</th><th>Take</th><th>Status</th><th>Worker</th></tr></thead>
+            <tbody>
+              {jobs.map(j => <tr key={j.id}><td>{j.id}</td><td>{j.take_id}</td><td><span className={`badge ${j.status}`}>{j.status}</span></td><td className="mono">{j.worker_id || '—'}</td></tr>)}
+              {jobs.length === 0 && <tr><td colSpan={4} className="empty">No jobs.</td></tr>}
+            </tbody>
+          </table>
+        </div>
       </section>
     </main>
   )

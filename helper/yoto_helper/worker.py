@@ -1,3 +1,5 @@
+import os
+import tempfile
 import time
 from pathlib import Path
 from typing import Optional
@@ -54,29 +56,42 @@ class HelperWorker:
         r = self.client.post(f"/api/jobs/{job_id}/fail", json={"lease_token": lease_token, "error": error, "retryable": retryable})
         r.raise_for_status()
 
+    def download_audio(self, job_id: int, lease_token: str, suffix: str = ".audio") -> Path:
+        with self.client.stream("GET", f"/api/jobs/{job_id}/audio", params={"lease_token": lease_token}) as r:
+            r.raise_for_status()
+            fd, name = tempfile.mkstemp(prefix=f"yoto-job-{job_id}-", suffix=suffix)
+            path = Path(name)
+            with os.fdopen(fd, "wb") as f:
+                for chunk in r.iter_bytes():
+                    f.write(chunk)
+        return path
+
     def process_job(self, job: dict, mock: bool = False) -> None:
         job_id = job["id"]
         lease_token = job["lease_token"]
         payload = job.get("payload") or {}
-        audio_path = Path(payload.get("audio_path", ""))
+        audio_name = Path(payload.get("audio_path", "audio")).name
+        suffix = Path(audio_name).suffix or ".audio"
+        tmp_path: Optional[Path] = None
         try:
             self.heartbeat(job_id, lease_token)
             if mock:
                 result = {
-                    "text": f"[mock transcript] {audio_path.name}",
+                    "text": f"[mock transcript] {audio_name}",
                     "segments": [],
                     "model": "mock",
-                    "audio_path": str(audio_path),
+                    "audio_name": audio_name,
                 }
             else:
+                tmp_path = self.download_audio(job_id, lease_token, suffix=suffix)
                 profile = payload.get("profile", "small")
                 model_size = "small"
                 if "tiny" in profile: model_size = "tiny"
                 elif "base" in profile: model_size = "base"
                 elif "medium" in profile: model_size = "medium"
                 elif "large" in profile: model_size = "large-v3"
-                result = transcribe_file(audio_path, model_size=model_size)
-                result["audio_path"] = str(audio_path)
+                result = transcribe_file(tmp_path, model_size=model_size)
+                result["audio_name"] = audio_name
             self.complete(job_id, lease_token, result)
         except Exception as e:
             try:
@@ -84,6 +99,9 @@ class HelperWorker:
             except Exception:
                 pass
             raise
+        finally:
+            if tmp_path and tmp_path.exists():
+                tmp_path.unlink(missing_ok=True)
 
     def run(self, once: bool = False, mock: bool = False) -> None:
         while True:

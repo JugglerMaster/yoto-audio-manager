@@ -1,0 +1,11 @@
+.git
+.venv
+__pycache__
+*.pyc
+frontend/node_modules
+frontend/dist
+data
+.env
+backend/yoto_audio_manager.egg-info
+helper/yoto_helper.egg-info
+.pytest_cache

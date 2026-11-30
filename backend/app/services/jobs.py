@@ -7,6 +7,7 @@ from sqlmodel import Session, select
 
 from app.models.job import Job, utcnow
 from app.models.take import Take
+from app.services.transcripts import apply_transcript_result
 
 
 def _dumps(value: Any) -> str:
@@ -152,10 +153,7 @@ def complete_job(session: Session, job_id: int, lease_token: str, result: dict) 
     if job.take_id:
         take = session.get(Take, job.take_id)
         if take:
-            take.transcript_status = "done"
-            take.transcript_text = result.get("text")
-            take.transcript_error = None
-            session.add(take)
+            apply_transcript_result(session, take, job.id, result)
     session.add(job)
     session.commit()
     session.refresh(job)

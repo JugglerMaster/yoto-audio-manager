@@ -1,7 +1,11 @@
 from contextlib import asynccontextmanager
 
+from pathlib import Path
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 
 from app.api.jobs import router as jobs_router
 from app.api.takes import router as takes_router
@@ -34,3 +38,17 @@ def health():
         "env": settings.app_env,
         "local_compute_enabled": settings.local_compute_enabled,
     }
+
+
+static_dir = Path(__file__).resolve().parents[1] / "static"
+if static_dir.exists():
+    app.mount("/assets", StaticFiles(directory=static_dir / "assets"), name="assets")
+
+    @app.get("/{full_path:path}")
+    def spa_fallback(full_path: str):
+        if full_path.startswith("api"):
+            return {"detail": "Not Found"}
+        index = static_dir / "index.html"
+        if index.exists():
+            return FileResponse(index)
+        return {"detail": "Frontend not built"}

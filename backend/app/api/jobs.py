@@ -99,3 +99,24 @@ def fail(job_id: int, req: FailRequest, session: Session = Depends(get_session),
         return fail_job(session, job_id, lease_token=req.lease_token, error=req.error, retryable=req.retryable)
     except ValueError as e:
         raise HTTPException(status_code=409, detail=str(e))
+
+from fastapi.responses import FileResponse
+from pathlib import Path
+
+
+@router.get("/{job_id}/audio")
+def job_audio(job_id: int, lease_token: str, session: Session = Depends(get_session), _: None = Depends(require_helper_auth)):
+    job = session.get(Job, job_id)
+    if not job or job.lease_token != lease_token or job.status not in ["leased", "running"]:
+        raise HTTPException(status_code=409, detail="Invalid job lease")
+    payload = serialize_job(job).get("payload") or {}
+    audio_path = payload.get("audio_path")
+    if not audio_path:
+        raise HTTPException(status_code=404, detail="Job has no audio_path")
+    p = Path(audio_path)
+    if not p.is_absolute():
+        # resolve relative to app working dir
+        p = (Path.cwd() / p).resolve()
+    if not p.exists():
+        raise HTTPException(status_code=404, detail=f"Audio not found: {p}")
+    return FileResponse(p, filename=p.name)

@@ -6,11 +6,37 @@ from app.config import settings
 connect_args = {"check_same_thread": False} if settings.database_url.startswith("sqlite") else {}
 engine = create_engine(settings.database_url, echo=False, connect_args=connect_args)
 
+FTS_SQL = """
+CREATE VIRTUAL TABLE IF NOT EXISTS take_transcript_fts USING fts5(
+    take_id UNINDEXED,
+    title,
+    transcript_text
+);
+"""
+
+
+def _ensure_take_columns() -> None:
+    # Lightweight SQLite migration for scaffold phase; replace with Alembic migrations later.
+    wanted = {
+        "transcript_segments_json": "TEXT",
+        "transcript_language": "VARCHAR",
+        "transcript_model": "VARCHAR",
+    }
+    with engine.begin() as conn:
+        rows = conn.exec_driver_sql("PRAGMA table_info(take)").fetchall()
+        existing = {r[1] for r in rows}
+        for col, typ in wanted.items():
+            if col not in existing:
+                conn.exec_driver_sql(f"ALTER TABLE take ADD COLUMN {col} {typ}")
+
 
 def init_db() -> None:
     settings.data_dir.mkdir(parents=True, exist_ok=True)
     settings.audio_dir.mkdir(parents=True, exist_ok=True)
     SQLModel.metadata.create_all(engine)
+    _ensure_take_columns()
+    with engine.begin() as conn:
+        conn.exec_driver_sql(FTS_SQL)
 
 
 def get_session() -> Generator[Session, None, None]:

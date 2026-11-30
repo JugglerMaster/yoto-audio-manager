@@ -2,63 +2,92 @@
 
 Local-first Yoto audio library, improv-story workspace, and MCP server. Designed for a LAN-hosted NAS as the source of truth, with opportunistic compute helpers (GPU rig / other PCs) for transcription and analysis work.
 
-## Current status
+## Status
 
-Scaffolded with an initial **import-first library slice**:
-
+Implemented slices:
 - FastAPI backend + SQLite/SQLModel
-- Take import by NAS-visible path or file upload
-- SHA-256 dedupe, basic metadata (duration, recorded-at guess from Voice Memos filename)
-- React/Vite frontend for search and import
-- Helper CLI scaffold (job protocol not implemented yet)
+- Audio import (NAS-visible path or upload), SHA-256 dedupe, basic metadata
+- Durable job queue with lease/heartbeat/complete/fail
+- Remote-helper-friendly audio download endpoint: `GET /api/jobs/{id}/audio?lease_token=...`
+- Transcript storage (text + segments + FTS5 index) and take transcript endpoints
+- React UI: library, job queue, transcript view, enqueue transcription
+- `yoto-helper` worker: `--mock` or real `faster-whisper` (if installed)
+- Docker Compose deployment for NAS
 
-## Key defaults/decisions
+## Key defaults
 
-- **Browser is LAN-facing**, not localhost-only in deployment. Localhost dev is still supported.
+- **Browser LAN-facing deployment**; dev localhost still supported.
 - **Import-first** for existing Apple Voice Memos; no native browser recording in v1.
-- **NAS is the always-on server** and will host MCP.
+- **NAS is always-on server** and will host MCP.
 - **GPU rig is opportunistic** (sleep timer OK): MCP client + compute helper when awake.
-- **Local NAS Whisper/transcription compute is disabled by default** (`LOCAL_COMPUTE_ENABLED=false`). The Atom should not do heavy transcription initially.
+- **Local NAS Whisper/transcription compute disabled by default** (`LOCAL_COMPUTE_ENABLED=false`).
 
-## Quick start (dev)
+## Dev quick start
 
 ### Backend
-
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -e .[dev]
 cp .env.example .env
-uvicorn app.main:app --reload --host 0.0.0.0 --port 8000 --app-dir backend
+PYTHONPATH=backend uvicorn app.main:app --reload --host 0.0.0.0 --port 8000 --app-dir backend
 ```
 
 ### Frontend
-
 ```bash
 cd frontend
 npm install
 npm run dev
 ```
 
-Open the Vite URL (default `http://localhost:5173`). It proxies `/api` to the backend.
+## Docker (NAS / nasomv)
 
-## Importing existing Voice Memos
+```bash
+cp .env.example .env
+# edit ALLOW_ORIGINS, tokens, etc.
+docker compose up -d --build
+```
 
-- Use **Import local folder/file path** with a path visible to the NAS/server process.
-- Supported: `.m4a`, `.mp3`, `.wav`, `.aac`, `.flac`, `.ogg`, `.opus`.
-- Originals are copied into `data/audio/` by default and deduped by SHA-256.
-- `transcript_status` starts as `pending`; transcription jobs/workers are next implementation steps.
+App: `http://nasomv:8000` (or NAS IP). Data persists in `./data`.
 
-## Planned next slices
+## Importing Voice Memos
 
-1. Durable job queue + helper lease/heartbeat/result protocol
-2. Whisper transcription worker profiles (remote helpers first; NAS local compute optional later)
-3. Transcript editor + FTS search
-4. Saga/episode/segment/fact story workspace
-5. MCP server (Streamable HTTP) with read/analyze/staged-write tools
-6. Yoto OAuth + upload/transcode/publish
+- UI: import by NAS-visible path or upload a file.
+- API: `POST /api/takes/import-path?path=/path/to/folder`
+- Supported: `.m4a,.mp3,.wav,.aac,.flac,.ogg,.opus`
+- Originals copied to `data/audio/` by default; dedupe by SHA-256.
 
-## Notes
+## Transcription flow
 
-- Do not expose to the internet. For LAN use, set strong `UI_PASSWORD`, `MCP_BEARER_TOKEN`, and `HELPER_BEARER_TOKEN`; add TLS/reverse proxy before real LAN password use.
+1. Enqueue: UI button or `POST /api/jobs/transcribe` with `{"take_ids":[1]}`
+2. Helper claims job: `POST /api/jobs/claim`
+3. Helper downloads audio: `GET /api/jobs/{id}/audio?lease_token=...`
+4. Helper submits result: `POST /api/jobs/{id}/complete`
+5. NAS stores transcript text/segments and updates FTS.
+
+### Helper
+
+```bash
+cd helper
+python3 -m venv .venv && source .venv/bin/activate
+pip install -e .
+# mock mode
+yoto-helper --nas-url http://nasomv:8000 --token $HELPER_BEARER_TOKEN --mock
+# real mode (install faster-whisper in env first)
+yoto-helper --nas-url http://nasomv:8000 --token $HELPER_BEARER_TOKEN
+```
+
+## Security notes
+
+- Do not expose publicly. For LAN, set strong `UI_PASSWORD`, `MCP_BEARER_TOKEN`, `HELPER_BEARER_TOKEN`.
+- Add TLS/reverse proxy before real password use on LAN.
+- Helper auth is dev-permissive if token is unset/default; set `HELPER_BEARER_TOKEN` in deployment.
 - Yoto API calls should be mocked in tests; never hit live Yoto in CI/tests.
+
+## Next slices
+
+- Worker registration/capabilities, progress, cancel/requeue UI
+- Real faster-whisper packaging/profiles and GPU-aware helper docs
+- MCP server (Streamable HTTP) read/analyze/staged-write tools
+- Saga/episode/story workspace
+- Yoto OAuth + upload/transcode/publish
