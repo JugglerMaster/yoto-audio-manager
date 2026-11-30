@@ -1,7 +1,8 @@
-import { FormEvent, useEffect, useState } from 'react'
+import { FormEvent, useEffect, useRef, useState } from 'react'
 import { TranscriptReader } from './TranscriptReader'
 import { UploadReview, type UploadDuplicate } from './UploadReview'
 import { Paginated } from './Paginated'
+import { stuckJobIds } from './lib/jobs'
 import { addSegment, approveYotoPublication, cancelJob, completeYotoDeviceAuth, createEpisode, createSaga, deleteTake, enqueueTranscription, getTranscript, getUiToken, getYotoAuthStatus, importPath, Job, listCanon, listEpisodes, listJobs, listSagas, listSegments, listSuggestions, listTakes, listWorkers, listYotoPublications, proposeCanon, publishYotoPublication, requeueJob, setCanonStatus, setSuggestionStatus, setUiToken, setYotoRefreshToken, stageYotoPublication, startYotoDeviceAuth, Take, Transcript, uploadFiles, CanonFact, Episode, Saga, StorySegment, Suggestion, Worker, YotoAuthStatus, YotoPublication } from './lib/api'
 
 function fmtDuration(seconds?: number | null) {
@@ -40,6 +41,8 @@ export function App() {
   const [status, setStatus] = useState('')
   const [uploadReview, setUploadReview] = useState<UploadDuplicate[]>([])
   const [busy, setBusy] = useState(false)
+  const autoRequeuedRef = useRef<Set<number>>(new Set())
+  const autoRequeueBusyRef = useRef(false)
   const [activeTab, setActiveTab] = useState<'home' | 'transcripts' | 'story' | 'yoto'>('home')
   const [needsAuth, setNeedsAuth] = useState(false)
   const [signingIn, setSigningIn] = useState(false)
@@ -52,6 +55,28 @@ export function App() {
         getYotoAuthStatus().catch(() => null), listYotoPublications().catch(() => []),
       ])
       setTakes(t); setJobs(j); setWorkers(w); setSuggestions(sg); setSagas(sagaList); setYotoAuth(yAuth); setYotoPublications(yPubs); setNeedsAuth(false)
+
+      for (const id of [...autoRequeuedRef.current]) {
+        const job = j.find(x => x.id === id)
+        if (!job || (job.status !== 'leased' && job.status !== 'running')) autoRequeuedRef.current.delete(id)
+      }
+      const stuckIds = stuckJobIds(j).filter(id => !autoRequeuedRef.current.has(id))
+      if (stuckIds.length && !autoRequeueBusyRef.current) {
+        autoRequeueBusyRef.current = true
+        try {
+          const requeued: number[] = []
+          for (const id of stuckIds) {
+            autoRequeuedRef.current.add(id)
+            try { await requeueJob(id); requeued.push(id) }
+            catch { autoRequeuedRef.current.delete(id) }
+          }
+          if (requeued.length) {
+            setJobs(await listJobs())
+            setStatus(`Auto-requeued stuck job(s): ${requeued.join(', ')}`)
+          }
+        } finally { autoRequeueBusyRef.current = false }
+      }
+
       const activeSagaId = sagaId ?? (sagaList[0]?.id ?? null)
       setSelectedSagaId(activeSagaId)
       if (activeSagaId) {

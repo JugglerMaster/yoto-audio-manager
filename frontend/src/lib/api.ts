@@ -25,6 +25,8 @@ export type Job = {
   result?: any
   error?: string | null
   worker_id?: string | null
+  lease_expires_at?: string | null
+  heartbeat_at?: string | null
   attempts: number
   max_attempts: number
   progress?: number
