@@ -88,7 +88,7 @@ export function App() {
     setBusy(true); setStatus('Importing...')
     try {
       const result = await importPath(path.trim())
-      setStatus(`Scanned ${result.scanned}, imported ${result.imported_count}, duplicates ${result.duplicate_count}, errors ${result.error_count}`)
+      setStatus(`Scanned ${result.scanned}, stored ${result.imported_count}, byte-identical copies ${result.duplicate_count}, errors ${result.error_count}`)
       await refresh()
     } catch (err) {
       setStatus(String(err))
@@ -101,7 +101,8 @@ export function App() {
     setBusy(true); setStatus(`Uploading ${files.length} file(s)...`)
     try {
       const result = await uploadFiles(files)
-      setStatus(`Uploaded ${files.length}: imported ${result.imported_count}, duplicates ${result.duplicate_count}, errors ${result.error_count}`)
+      const unique = result.imported_count - result.duplicate_count
+      setStatus(`Uploaded ${files.length}: ${unique} unique, ${result.duplicate_count} byte-identical copies kept with their own names, errors ${result.error_count}`)
       await refresh()
     } catch (err) { setStatus(String(err)) }
     finally { setBusy(false); e.target.value = '' }
@@ -299,7 +300,7 @@ export function App() {
                 <tr key={t.id} className={selected?.id === t.id ? 'selected' : ''} onClick={() => onSelect(t)}>
                   <td><div>{t.title}</div><div className="mono">{t.original_filename}</div></td>
                   <td>{fmtDuration(t.duration_seconds)}</td>
-                  <td><span className={`badge ${t.transcript_status}`}>{t.transcript_status}</span></td>
+                  <td><span className={`badge ${t.transcript_status}`}>{t.transcript_status}</span>{t.duplicate_of && <div className="mono">dup of #{t.duplicate_of}</div>}</td>
                   <td><button disabled={busy} onClick={(e) => { e.stopPropagation(); onTranscribe(t) }}>Transcribe</button></td>
                 </tr>
               ))}

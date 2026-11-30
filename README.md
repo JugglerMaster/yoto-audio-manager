@@ -6,7 +6,7 @@ Local-first Yoto audio library, improv-story workspace, and MCP server. Designed
 
 Implemented slices:
 - FastAPI backend + SQLite/SQLModel
-- Audio import (NAS-visible path or upload), SHA-256 dedupe, basic metadata
+- Audio import (NAS-visible path or upload), SHA-256 fingerprinting with no silent skips, basic metadata
 - Durable job queue with lease/heartbeat/progress logs/complete/fail
 - Remote-helper-friendly audio download endpoint: `GET /api/jobs/{id}/audio?lease_token=...`
 - Transcript storage (text + segments + FTS5 index) and take transcript endpoints
@@ -58,7 +58,7 @@ App: `http://192.168.1.33:8789` on the LAN, or `https://nasomv.tailc05f54.ts.net
 - UI: import by NAS-visible path or upload a file.
 - API: `POST /api/takes/import-path?path=/path/to/folder`
 - Supported: `.m4a,.mp3,.wav,.aac,.flac,.ogg,.opus`
-- Originals copied to `data/audio/` by default; dedupe by SHA-256.
+- Originals copied to `data/audio/` by default. Every uploaded file gets its own take; byte-identical files reuse the stored audio and are marked `duplicate_of` instead of being silently dropped.
 
 ## Transcription flow
 

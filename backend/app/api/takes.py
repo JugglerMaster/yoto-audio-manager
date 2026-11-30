@@ -74,7 +74,7 @@ async def upload_takes(files: list[UploadFile] = File(...), session: Session = D
             results.append({"take": None, "created": False, "filename": filename, "error": str(e)})
         finally:
             tmp.unlink(missing_ok=True)
-    imported = [r for r in results if r["created"]]
+    imported = [r for r in results if r["take"]]
     duplicates = [r for r in results if r["take"] and not r["created"]]
     errors = [r for r in results if r["error"]]
     return {

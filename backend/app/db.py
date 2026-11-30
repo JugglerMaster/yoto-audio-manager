@@ -21,6 +21,7 @@ def _ensure_take_columns() -> None:
         "transcript_segments_json": "TEXT",
         "transcript_language": "VARCHAR",
         "transcript_model": "VARCHAR",
+        "duplicate_of": "INTEGER",
     }
     with engine.begin() as conn:
         rows = conn.exec_driver_sql("PRAGMA table_info(take)").fetchall()
@@ -61,11 +62,20 @@ def _ensure_canon_fact_columns() -> None:
                 conn.exec_driver_sql(f"ALTER TABLE canonfact ADD COLUMN {col} {typ}")
 
 
+def _allow_duplicate_hashes() -> None:
+    # Byte-identical uploads now get their own take row with duplicate_of set,
+    # so the sha256 index must not be unique.
+    with engine.begin() as conn:
+        conn.exec_driver_sql("DROP INDEX IF EXISTS ix_take_sha256")
+        conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_take_sha256 ON take(sha256)")
+
+
 def init_db() -> None:
     settings.data_dir.mkdir(parents=True, exist_ok=True)
     settings.audio_dir.mkdir(parents=True, exist_ok=True)
     SQLModel.metadata.create_all(engine)
     _ensure_take_columns()
+    _allow_duplicate_hashes()
     _ensure_job_columns()
     _ensure_canon_fact_columns()
     with engine.begin() as conn:

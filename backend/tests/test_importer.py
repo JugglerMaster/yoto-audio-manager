@@ -32,5 +32,7 @@ def test_import_file_dedupes_by_sha(tmp_path: Path, monkeypatch):
     take2, created2 = import_file(session, src, copy=True)
     assert created1 is True
     assert created2 is False
-    assert take1.id == take2.id
+    assert take1.id != take2.id
+    assert take2.duplicate_of == take1.id
     assert take1.sha256 == take2.sha256
+    assert take1.source_path == take2.source_path

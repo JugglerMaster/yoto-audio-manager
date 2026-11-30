@@ -59,32 +59,38 @@ def import_file(session: Session, source: Path, *, copy: bool = True) -> tuple[T
 
     digest = sha256_file(source)
     existing = session.exec(select(Take).where(Take.sha256 == digest)).first()
-    if existing:
-        return existing, False
 
-    settings.audio_dir.mkdir(parents=True, exist_ok=True)
-    dest = settings.audio_dir / f"{digest}{source.suffix.lower()}"
-    if copy:
-        if not dest.exists():
-            shutil.copy2(source, dest)
-        stored_path = str(dest)
+    if existing:
+        # Never drop an uploaded file. Reuse the already stored audio bytes but
+        # keep this file's own metadata as a separate, visible take.
+        stored_path = existing.source_path
+        duplicate_of = existing.id
     else:
-        stored_path = str(source)
+        settings.audio_dir.mkdir(parents=True, exist_ok=True)
+        dest = settings.audio_dir / f"{digest}{source.suffix.lower()}"
+        if copy:
+            if not dest.exists():
+                shutil.copy2(source, dest)
+            stored_path = str(dest)
+        else:
+            stored_path = str(source)
+        duplicate_of = None
 
     take = Take(
         title=source.stem,
         original_filename=source.name,
         source_path=stored_path,
         sha256=digest,
+        duplicate_of=duplicate_of,
         size_bytes=source.stat().st_size,
         duration_seconds=probe_duration(source),
         recorded_at=parse_recorded_at(source),
-        transcript_status="pending",
+        transcript_status="pending" if duplicate_of is None else "duplicate",
     )
     session.add(take)
     session.commit()
     session.refresh(take)
-    return take, True
+    return take, duplicate_of is None
 
 
 def import_path(session: Session, path: Path, *, recursive: bool = True, copy: bool = True) -> dict:
@@ -100,8 +106,10 @@ def import_path(session: Session, path: Path, *, recursive: bool = True, copy: b
     imported, duplicates, errors = [], [], []
     for file in sorted(files):
         try:
-            take, created = import_file(session, file, copy=copy)
-            (imported if created else duplicates).append(take.id)
+            take, is_unique = import_file(session, file, copy=copy)
+            imported.append(take.id)
+            if not is_unique:
+                duplicates.append(take.id)
         except Exception as e:
             errors.append({"file": str(file), "error": str(e)})
     return {

@@ -13,7 +13,8 @@ class Take(SQLModel, table=True):
     title: str
     original_filename: str
     source_path: str
-    sha256: str = Field(index=True, unique=True)
+    sha256: str = Field(index=True)
+    duplicate_of: Optional[int] = Field(default=None, index=True, foreign_key="take.id")
     size_bytes: int
     duration_seconds: Optional[float] = None
     recorded_at: Optional[datetime] = Field(default=None, index=True)

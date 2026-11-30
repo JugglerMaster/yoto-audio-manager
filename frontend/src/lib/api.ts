@@ -4,6 +4,7 @@ export type Take = {
   original_filename: string
   source_path: string
   sha256: string
+  duplicate_of?: number | null
   size_bytes: number
   duration_seconds?: number | null
   recorded_at?: string | null
