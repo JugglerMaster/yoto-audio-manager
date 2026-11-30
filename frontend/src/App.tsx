@@ -37,9 +37,10 @@ export function App() {
   const [status, setStatus] = useState('')
   const [busy, setBusy] = useState(false)
   const [needsAuth, setNeedsAuth] = useState(false)
+  const [signingIn, setSigningIn] = useState(false)
   const [tokenInput, setTokenInput] = useState(getUiToken())
 
-  async function refresh(query = q, sagaId = selectedSagaId, episodeId = selectedEpisodeId) {
+  async function refresh(query = q, sagaId = selectedSagaId, episodeId = selectedEpisodeId): Promise<boolean> {
     try {
       const [t, j, w, sg, sagaList, yAuth, yPubs] = await Promise.all([
         listTakes(query), listJobs(), listWorkers(), listSuggestions().catch(() => []), listSagas().catch(() => []),
@@ -61,8 +62,9 @@ export function App() {
         setSelected(next)
         if (next) setTranscript(await getTranscript(next.id).catch(() => null))
       }
+      return true
     } catch (e: any) {
-      if (String(e?.message) === 'AUTH_REQUIRED') { setNeedsAuth(true); return }
+      if (String(e?.message) === 'AUTH_REQUIRED') { setNeedsAuth(true); return false }
       throw e
     }
   }
@@ -120,9 +122,29 @@ export function App() {
 
   async function onSaveToken(e: FormEvent) {
     e.preventDefault()
-    setUiToken(tokenInput.trim())
-    setStatus('')
-    await refresh().catch(err => setStatus(String(err)))
+    const value = tokenInput.trim()
+    if (!value) {
+      setStatus('Enter your UI password.')
+      return
+    }
+    setSigningIn(true)
+    setStatus('Signing in…')
+    setUiToken(value)
+    try {
+      const ok = await refresh()
+      if (ok) {
+        setStatus('')
+        setTokenInput('')
+      } else {
+        setUiToken('')
+        setStatus('Invalid UI password or token. Check the password on your NAS and try again.')
+      }
+    } catch (err: any) {
+      setUiToken('')
+      setStatus(`Sign in failed: ${err?.message || String(err)}`)
+    } finally {
+      setSigningIn(false)
+    }
   }
 
   if (needsAuth) {
@@ -130,10 +152,10 @@ export function App() {
       <h1>Yoto Audio Manager</h1>
       <p>UI password required.</p>
       <form onSubmit={onSaveToken} className="stack">
-        <input type="password" value={tokenInput} onChange={e => setTokenInput(e.target.value)} placeholder="UI password / token" />
-        <button type="submit">Sign in</button>
+        <input type="password" value={tokenInput} onChange={e => setTokenInput(e.target.value)} placeholder="UI password / token" autoFocus autoComplete="current-password" disabled={signingIn} />
+        <button type="submit" disabled={signingIn || !tokenInput.trim()}>{signingIn ? 'Signing in…' : 'Sign in'}</button>
       </form>
-      {status && <p className="status">{status}</p>}
+      {status && <p className="status" aria-live="polite">{status}</p>}
     </section></main>
   }
 
