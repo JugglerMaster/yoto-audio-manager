@@ -48,6 +48,17 @@ export type Worker = {
   last_job_id?: number | null
 }
 
+export type Suggestion = {
+  id: number
+  kind: string
+  status: string
+  take_id?: number | null
+  title: string
+  body: string
+  source: string
+  created_at: string
+}
+
 const TOKEN_KEY = 'yoto_ui_token'
 
 export function getUiToken(): string {
@@ -117,4 +128,13 @@ export async function requeueJob(jobId: number): Promise<Job> {
 
 export async function cancelJob(jobId: number): Promise<Job> {
   return (await req(`/api/jobs/${jobId}/cancel`, { method: 'POST' })).json()
+}
+
+export async function listSuggestions(): Promise<Suggestion[]> {
+  return (await req('/api/suggestions?limit=50')).json()
+}
+
+export async function setSuggestionStatus(id: number, status: string): Promise<Suggestion> {
+  const params = new URLSearchParams({ status })
+  return (await req(`/api/suggestions/${id}/status?${params.toString()}`, { method: 'POST' })).json()
 }

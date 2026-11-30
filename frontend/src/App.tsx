@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useState } from 'react'
-import { cancelJob, enqueueTranscription, getTranscript, getUiToken, importPath, Job, listJobs, listTakes, listWorkers, requeueJob, setUiToken, Take, Transcript, uploadFiles, Worker } from './lib/api'
+import { cancelJob, enqueueTranscription, getTranscript, getUiToken, importPath, Job, listJobs, listSuggestions, listTakes, listWorkers, requeueJob, setSuggestionStatus, setUiToken, Suggestion, Take, Transcript, uploadFiles, Worker } from './lib/api'
 
 function fmtDuration(seconds?: number | null) {
   if (!seconds && seconds !== 0) return '—'
@@ -12,6 +12,7 @@ export function App() {
   const [takes, setTakes] = useState<Take[]>([])
   const [jobs, setJobs] = useState<Job[]>([])
   const [workers, setWorkers] = useState<Worker[]>([])
+  const [suggestions, setSuggestions] = useState<Suggestion[]>([])
   const [selected, setSelected] = useState<Take | null>(null)
   const [transcript, setTranscript] = useState<Transcript | null>(null)
   const [q, setQ] = useState('')
@@ -23,8 +24,8 @@ export function App() {
 
   async function refresh(query = q) {
     try {
-      const [t, j, w] = await Promise.all([listTakes(query), listJobs(), listWorkers()])
-      setTakes(t); setJobs(j); setWorkers(w); setNeedsAuth(false)
+      const [t, j, w, sg] = await Promise.all([listTakes(query), listJobs(), listWorkers(), listSuggestions().catch(() => [])])
+      setTakes(t); setJobs(j); setWorkers(w); setSuggestions(sg); setNeedsAuth(false)
       if (selected) {
         const next = t.find(x => x.id === selected.id) || null
         setSelected(next)
@@ -169,6 +170,26 @@ export function App() {
             <tbody>
               {workers.map(w => <tr key={w.id}><td className="mono">{w.id}</td><td><span className={`badge ${w.status}`}>{w.status}</span></td><td className="mono">{w.last_seen_at ? new Date(w.last_seen_at).toLocaleTimeString() : '—'}</td><td className="mono">{w.capabilities?.model || '—'} {w.capabilities?.device ? `(${w.capabilities.device}/${w.capabilities.compute_type || ''})` : ''}</td></tr>)}
               {workers.length === 0 && <tr><td colSpan={4} className="empty">No workers seen.</td></tr>}
+            </tbody>
+          </table>
+
+          <h3>Suggestions (staged)</h3>
+          <table>
+            <thead><tr><th>ID</th><th>Kind</th><th>Title</th><th>Status</th><th>Actions</th></tr></thead>
+            <tbody>
+              {suggestions.map(s => (
+                <tr key={s.id}>
+                  <td>{s.id}</td>
+                  <td className="mono">{s.kind}</td>
+                  <td><div>{s.title}</div><div className="mono">{s.body}</div></td>
+                  <td><span className={`badge ${s.status}`}>{s.status}</span></td>
+                  <td className="row">
+                    <button disabled={busy} onClick={async () => { setBusy(true); try { await setSuggestionStatus(s.id, 'accepted'); await refresh() } finally { setBusy(false) } }}>Accept</button>
+                    <button disabled={busy} onClick={async () => { setBusy(true); try { await setSuggestionStatus(s.id, 'rejected'); await refresh() } finally { setBusy(false) } }}>Reject</button>
+                  </td>
+                </tr>
+              ))}
+              {suggestions.length === 0 && <tr><td colSpan={5} className="empty">No suggestions.</td></tr>}
             </tbody>
           </table>
 
