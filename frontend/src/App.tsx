@@ -1,5 +1,5 @@
-import { FormEvent, useEffect, useRef, useState } from 'react'
-import { TranscriptReader } from './TranscriptReader'
+import { FormEvent, useEffect, useMemo, useRef, useState } from 'react'
+import { TranscriptReader, formatRecordedAt } from './TranscriptReader'
 import { UploadReview, type UploadDuplicate } from './UploadReview'
 import { Paginated } from './Paginated'
 import { stuckJobIds } from './lib/jobs'
@@ -37,6 +37,7 @@ export function App() {
   const [selected, setSelected] = useState<Take | null>(null)
   const [transcript, setTranscript] = useState<Transcript | null>(null)
   const [q, setQ] = useState('')
+  const [librarySort, setLibrarySort] = useState<{ key: 'title' | 'recorded_at'; dir: 'asc' | 'desc' }>({ key: 'title', dir: 'asc' })
   const [path, setPath] = useState('')
   const [status, setStatus] = useState('')
   const [uploadReview, setUploadReview] = useState<UploadDuplicate[]>([])
@@ -171,6 +172,33 @@ export function App() {
 
   const pendingTakes = takes.filter(t => t.transcript_status !== 'done')
   const finishedTakes = takes.filter(t => t.transcript_status === 'done')
+
+  function toggleLibrarySort(key: 'title' | 'recorded_at') {
+    setLibrarySort(current => current.key === key
+      ? { key, dir: current.dir === 'asc' ? 'desc' : 'asc' }
+      : { key, dir: key === 'recorded_at' ? 'desc' : 'asc' })
+  }
+
+  const sortedFinishedTakes = useMemo(() => {
+    const factor = librarySort.dir === 'asc' ? 1 : -1
+    return [...finishedTakes].sort((a, b) => {
+      if (librarySort.key === 'title') {
+        return a.title.localeCompare(b.title, undefined, { sensitivity: 'base', numeric: true }) * factor
+      }
+      const at = a.recorded_at ? Date.parse(a.recorded_at) : Number.NaN
+      const bt = b.recorded_at ? Date.parse(b.recorded_at) : Number.NaN
+      const aValid = Number.isFinite(at)
+      const bValid = Number.isFinite(bt)
+      if (!aValid && !bValid) return 0
+      if (!aValid) return 1
+      if (!bValid) return -1
+      return (at - bt) * factor
+    })
+  }, [finishedTakes, librarySort])
+
+  function sortIndicator(key: 'title' | 'recorded_at') {
+    return librarySort.key === key ? (librarySort.dir === 'asc' ? ' ↑' : ' ↓') : ''
+  }
 
   async function onSaveToken(e: FormEvent) {
     e.preventDefault()
@@ -379,30 +407,35 @@ export function App() {
       </section>
       <section className="panel grid-2">
         <div>
-          <div className="row between"><h2>Library</h2><span className="mono">{finishedTakes.length} finished · click a story to open the reader</span></div>
-          <Paginated items={finishedTakes} label="Library">
+          <div className="row between"><h2>Transcript Library</h2><span className="mono">{finishedTakes.length} finished</span></div>
+          <Paginated items={sortedFinishedTakes} label="Transcript Library">
             {pageItems => <table>
-              <thead><tr><th>Title</th><th>Duration</th></tr></thead>
+              <thead><tr>
+                <th><button type="button" className="sort-header" onClick={() => toggleLibrarySort('title')}>Title{sortIndicator('title')}</button></th>
+                <th><button type="button" className="sort-header" onClick={() => toggleLibrarySort('recorded_at')}>Recorded{sortIndicator('recorded_at')}</button></th>
+                <th>Duration</th>
+              </tr></thead>
               <tbody>
                 {pageItems.map(t => (
                   <tr key={t.id} className={`story-row${selected?.id === t.id ? ' selected' : ''}`} onClick={() => onSelect(t)}>
                     <td><div>{t.title}</div><div className="mono">{t.original_filename}</div>{t.duplicate_of && <div className="mono">dup of #{t.duplicate_of}</div>}</td>
+                    <td className="mono" title={formatRecordedAt(t.recorded_at)}>{formatRecordedAt(t.recorded_at, false)}</td>
                     <td>{fmtDuration(t.duration_seconds)}</td>
                   </tr>
                 ))}
-                {finishedTakes.length === 0 && <tr><td colSpan={2} className="empty">No finished transcripts yet.</td></tr>}
+                {sortedFinishedTakes.length === 0 && <tr><td colSpan={3} className="empty">No finished transcripts yet.</td></tr>}
               </tbody>
             </table>}
           </Paginated>
         </div>
         <div>
-          <h2>Transcript reader</h2>
-          {!selected && <p className="empty">Select a take in the Library.</p>}
+          {!selected && <p className="empty">Select a take in the Transcript Library.</p>}
           {selected && <div className="stack">
             <div><strong>{selected.title}</strong></div>
+            <div className="mono">recorded={formatRecordedAt(selected.recorded_at)}</div>
             <div className="mono">status={transcript?.status || selected.transcript_status} model={transcript?.model || '—'} lang={transcript?.language || '—'}</div>
             {transcript?.error && <p className="error">{transcript.error}</p>}
-            <TranscriptReader transcript={transcript} title={selected.title} />
+            <TranscriptReader transcript={transcript} title={selected.title} recordedAt={selected.recorded_at} />
           </div>}
         </div>
       </section>

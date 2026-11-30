@@ -17,6 +17,15 @@ export function transcriptText(transcript: Transcript | null): string {
   return transcript.segments.map(s => s.text).join('\n')
 }
 
+export function formatRecordedAt(value?: string | null, includeTime = true): string {
+  if (!value) return '—'
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return '—'
+  return includeTime
+    ? date.toLocaleString()
+    : date.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
+}
+
 function highlight(text: string, query: string): ReactNode {
   const needle = query.trim().toLowerCase()
   if (!needle) return text
@@ -35,11 +44,15 @@ function highlight(text: string, query: string): ReactNode {
   return parts
 }
 
-export function TranscriptReader({ transcript, title }: { transcript: Transcript | null; title: string }) {
+export function TranscriptReader({ transcript, title, recordedAt }: { transcript: Transcript | null; title: string; recordedAt?: string | null }) {
   const [view, setView] = useState<'text' | 'segments'>('text')
   const [query, setQuery] = useState('')
   const [copied, setCopied] = useState(false)
   const text = useMemo(() => transcriptText(transcript), [transcript])
+  const exportText = useMemo(
+    () => recordedAt ? `Recorded: ${formatRecordedAt(recordedAt)}\n\n${text}` : text,
+    [recordedAt, text],
+  )
   const needle = query.trim().toLowerCase()
   const segments = transcript?.segments ?? []
   const filteredSegments = needle
@@ -49,7 +62,7 @@ export function TranscriptReader({ transcript, title }: { transcript: Transcript
 
   function download() {
     if (!text) return
-    const blob = new Blob([text], { type: 'text/plain;charset=utf-8' })
+    const blob = new Blob([exportText], { type: 'text/plain;charset=utf-8' })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
@@ -62,7 +75,7 @@ export function TranscriptReader({ transcript, title }: { transcript: Transcript
 
   async function copy() {
     if (!text || !navigator.clipboard?.writeText) return
-    await navigator.clipboard.writeText(text)
+    await navigator.clipboard.writeText(exportText)
     setCopied(true)
   }
 

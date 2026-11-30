@@ -1,8 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { App } from './App'
+import { formatRecordedAt } from './TranscriptReader'
 
-function take(id: number, title: string, transcriptStatus: string) {
+const bunnyRecorded = '2024-01-02T10:00:00Z'
+const secondRecorded = '2025-05-06T08:30:00Z'
+
+function take(id: number, title: string, transcriptStatus: string, recordedAt?: string) {
   return {
     id,
     title,
@@ -11,17 +15,30 @@ function take(id: number, title: string, transcriptStatus: string) {
     sha256: `hash-${id}`,
     size_bytes: 100,
     imported_at: '2026-01-01T00:00:00Z',
+    recorded_at: recordedAt ?? null,
     transcript_status: transcriptStatus,
   }
 }
 
 const takes = [
-  take(1, 'Finished Bunny', 'done'),
+  take(1, 'Finished Bunny', 'done', bunnyRecorded),
   take(2, 'Pending Bunny', 'pending'),
   take(3, 'Queued Bunny', 'queued'),
   take(4, 'Failed Bunny', 'failed'),
-  take(5, 'Finished Second', 'done'),
+  take(5, 'Finished Second', 'done', secondRecorded),
 ]
+
+const transcript = {
+  take_id: 1,
+  status: 'done',
+  text: 'A recorded bunny story.',
+  segments: [],
+}
+
+function rowTitles(): string[] {
+  return screen.getAllByRole('row').slice(1)
+    .map(row => row.querySelector('td div')?.textContent ?? '')
+}
 
 describe('transcript library', () => {
   beforeEach(() => {
@@ -29,7 +46,8 @@ describe('transcript library', () => {
     localStorage.setItem('yoto_ui_token', 'test-token')
     vi.stubGlobal('fetch', vi.fn(async (url: string) => {
       let payload: unknown = []
-      if (url.startsWith('/api/takes')) payload = takes
+      if (url.startsWith('/api/takes/1/transcript')) payload = transcript
+      else if (url.startsWith('/api/takes')) payload = takes
       if (url.startsWith('/api/yoto/auth/status')) {
         payload = { client_id_configured: false, authenticated: false, access_token_expired: false, device_auth_pending: false }
       }
@@ -49,7 +67,7 @@ describe('transcript library', () => {
     render(<App />)
     await screen.findByText('Pending audio transcriptions')
     fireEvent.click(screen.getByRole('tab', { name: 'Transcripts' }))
-    await waitFor(() => expect(screen.getByText('2 finished · click a story to open the reader')).toBeTruthy())
+    await waitFor(() => expect(screen.getByText('2 finished')).toBeTruthy())
 
     expect(screen.getByText('Finished Bunny')).toBeTruthy()
     expect(screen.getByText('Finished Second')).toBeTruthy()
@@ -58,5 +76,36 @@ describe('transcript library', () => {
     expect(screen.queryByText('Failed Bunny')).toBeNull()
     expect(screen.queryAllByRole('button', { name: 'Transcribe' })).toHaveLength(0)
     expect(screen.getByText('Finished Bunny').closest('tr')?.className).toContain('story-row')
+  })
+
+  it('shows the original recorded date in the library and reader', async () => {
+    render(<App />)
+    await screen.findByText('Pending audio transcriptions')
+    fireEvent.click(screen.getByRole('tab', { name: 'Transcripts' }))
+    await waitFor(() => expect(screen.getByText('2 finished')).toBeTruthy())
+
+    const dateCell = screen.getByText('Finished Bunny').closest('tr')?.querySelectorAll('td')[1]
+    expect(dateCell?.getAttribute('title')).toBe(formatRecordedAt(bunnyRecorded))
+
+    fireEvent.click(screen.getByText('Finished Bunny'))
+    await waitFor(() => expect(screen.getByText(`recorded=${formatRecordedAt(bunnyRecorded)}`)).toBeTruthy())
+  })
+
+  it('sorts by title and recorded date', async () => {
+    render(<App />)
+    await screen.findByText('Pending audio transcriptions')
+    fireEvent.click(screen.getByRole('tab', { name: 'Transcripts' }))
+    await waitFor(() => expect(screen.getByText('2 finished')).toBeTruthy())
+
+    expect(rowTitles()).toEqual(['Finished Bunny', 'Finished Second'])
+
+    fireEvent.click(screen.getByRole('button', { name: /^Recorded/ }))
+    expect(rowTitles()).toEqual(['Finished Second', 'Finished Bunny'])
+
+    fireEvent.click(screen.getByRole('button', { name: /^Recorded/ }))
+    expect(rowTitles()).toEqual(['Finished Bunny', 'Finished Second'])
+
+    fireEvent.click(screen.getByRole('button', { name: /^Title/ }))
+    expect(rowTitles()).toEqual(['Finished Bunny', 'Finished Second'])
   })
 })
