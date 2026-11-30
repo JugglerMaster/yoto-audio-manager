@@ -167,7 +167,7 @@ export function App() {
           <table>
             <thead><tr><th>ID</th><th>Status</th><th>Last seen</th><th>Model</th></tr></thead>
             <tbody>
-              {workers.map(w => <tr key={w.id}><td className="mono">{w.id}</td><td><span className={`badge ${w.status}`}>{w.status}</span></td><td className="mono">{w.last_seen_at ? new Date(w.last_seen_at).toLocaleTimeString() : '—'}</td><td className="mono">{w.capabilities?.model || '—'}</td></tr>)}
+              {workers.map(w => <tr key={w.id}><td className="mono">{w.id}</td><td><span className={`badge ${w.status}`}>{w.status}</span></td><td className="mono">{w.last_seen_at ? new Date(w.last_seen_at).toLocaleTimeString() : '—'}</td><td className="mono">{w.capabilities?.model || '—'} {w.capabilities?.device ? `(${w.capabilities.device}/${w.capabilities.compute_type || ''})` : ''}</td></tr>)}
               {workers.length === 0 && <tr><td colSpan={4} className="empty">No workers seen.</td></tr>}
             </tbody>
           </table>

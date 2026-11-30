@@ -8,6 +8,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.api.jobs import router as jobs_router
+from app.api.suggestions import router as suggestions_router
 from app.api.takes import router as takes_router
 from app.api.workers import router as workers_router
 from app.auth import require_mcp_auth
@@ -37,6 +38,7 @@ app.add_middleware(
 app.include_router(takes_router)
 app.include_router(jobs_router)
 app.include_router(workers_router)
+app.include_router(suggestions_router)
 
 # MCP Streamable HTTP endpoint (FastMCP). Bearer auth required outside dev.
 

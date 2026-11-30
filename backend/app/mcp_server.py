@@ -9,6 +9,7 @@ from app.models.job import Job
 from app.models.take import Take
 from app.models.transcript import TranscriptSegment
 from app.services.jobs import enqueue_transcription, serialize_job
+from app.services.suggestions import create_suggestion, list_suggestions
 from app.services.workers import list_workers
 
 
@@ -95,3 +96,18 @@ def list_workers_tool() -> list[dict]:
 def mcp_http_app():
     # FastMCP 4.x: http_app() returns ASGI app
     return mcp.http_app(path="/")
+
+
+@mcp.tool
+def propose_suggestion(kind: str, title: str, body: str, take_id: int | None = None) -> dict:
+    """Create a staged suggestion for human review. Never applies/publishes automatically."""
+    with Session(engine) as session:
+        s = create_suggestion(session, kind=kind, title=title, body=body, take_id=take_id, source="mcp")
+        return {"id": s.id, "kind": s.kind, "status": s.status, "title": s.title, "take_id": s.take_id}
+
+
+@mcp.tool
+def list_suggestions_tool(status: str = "", limit: int = 50) -> list[dict]:
+    with Session(engine) as session:
+        items = list_suggestions(session, status=status or None, limit=min(limit, 200))
+        return [{"id": i.id, "kind": i.kind, "status": i.status, "title": i.title, "body": i.body, "take_id": i.take_id, "source": i.source, "created_at": i.created_at.isoformat()} for i in items]
