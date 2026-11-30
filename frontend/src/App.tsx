@@ -51,7 +51,7 @@ export function App() {
   const [signingIn, setSigningIn] = useState(false)
   const [tokenInput, setTokenInput] = useState(getUiToken())
 
-  async function refresh(query = q, sagaId = selectedSagaId, episodeId = selectedEpisodeId, resetEpisode = false): Promise<boolean> {
+  async function refresh(query = q, sagaId: number | null | undefined = undefined, episodeId: number | null | undefined = undefined): Promise<boolean> {
     const gen = ++refreshGenRef.current
     try {
       const [t, j, w, sg, sagaList, yAuth, yPubs] = await Promise.all([
@@ -87,7 +87,7 @@ export function App() {
       if (activeSagaId) {
         const [eps, cf] = await Promise.all([listEpisodes(activeSagaId).catch(() => []), listCanon(activeSagaId).catch(() => [])])
         setEpisodes(eps); setCanon(cf)
-        const activeEpisodeId = resetEpisode ? null : (episodeId ?? (eps[0]?.id ?? null))
+        const activeEpisodeId = episodeId === undefined ? (eps[0]?.id ?? null) : episodeId
         setSelectedEpisodeId(activeEpisodeId)
         if (activeEpisodeId) setSegments(await listSegments(activeEpisodeId).catch(() => []))
         else setSegments([])
@@ -104,15 +104,17 @@ export function App() {
     }
   }
 
+  const refreshCurrent = () => refresh(q, selectedSagaId, selectedEpisodeId)
+
   useEffect(() => { refresh('').catch(e => setStatus(String(e))) }, [])
   useEffect(() => {
-    const id = setInterval(() => { refresh().catch(() => {}) }, 5000)
+    const id = setInterval(() => { refresh(q, selectedSagaId, selectedEpisodeId).catch(() => {}) }, 5000)
     return () => clearInterval(id)
   }, [q, selected?.id, selectedSagaId, selectedEpisodeId])
 
   async function onSearch(e: FormEvent) {
     e.preventDefault()
-    await refresh(q)
+    await refreshCurrent()
   }
 
   async function onImport(e: FormEvent) {
@@ -122,7 +124,7 @@ export function App() {
     try {
       const result = await importPath(path.trim())
       setStatus(`Scanned ${result.scanned}, stored ${result.imported_count}, byte-identical copies ${result.duplicate_count}, errors ${result.error_count}`)
-      await refresh()
+      await refreshCurrent()
     } catch (err) {
       setStatus(String(err))
     } finally { setBusy(false) }
@@ -140,7 +142,7 @@ export function App() {
         .filter((r: any) => r.take && !r.created)
         .map((r: any) => ({ take_id: r.take.id, filename: r.filename, duplicate_of: r.take.duplicate_of }))
       setUploadReview(duplicates)
-      await refresh()
+      await refreshCurrent()
     } catch (err) { setStatus(String(err)) }
     finally { setBusy(false); e.target.value = '' }
   }
@@ -150,7 +152,7 @@ export function App() {
     try {
       await enqueueTranscription([take.id])
       setStatus(`Queued transcription for ${take.title}`)
-      await refresh()
+      await refreshCurrent()
     } catch (err) { setStatus(String(err)) }
     finally { setBusy(false) }
   }
@@ -162,7 +164,7 @@ export function App() {
     try {
       const result = await enqueueTranscription(ids)
       setStatus(`Queued ${result?.count ?? ids.length} transcription job(s)`)
-      await refresh()
+      await refreshCurrent()
     } catch (err) { setStatus(String(err)) }
     finally { setBusy(false) }
   }
@@ -215,7 +217,7 @@ export function App() {
     setStatus('Signing in…')
     setUiToken(value)
     try {
-      const ok = await refresh()
+      const ok = await refresh('', undefined, undefined)
       if (ok) {
         setStatus('')
         setTokenInput('')
@@ -236,7 +238,7 @@ export function App() {
     try {
       await deleteTake(takeId)
       setUploadReview(prev => prev.filter(item => item.take_id !== takeId))
-      await refresh()
+      await refreshCurrent()
     } catch (err) { setStatus(String(err)) }
     finally { setBusy(false) }
   }
@@ -247,7 +249,7 @@ export function App() {
     try {
       for (const item of uploadReview) await deleteTake(item.take_id)
       setUploadReview([])
-      await refresh()
+      await refreshCurrent()
     } catch (err) { setStatus(String(err)) }
     finally { setBusy(false) }
   }
@@ -305,7 +307,7 @@ export function App() {
         <form onSubmit={onSearch} className="row">
           <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search takes..." />
           <button type="submit">Search</button>
-          <button type="button" onClick={() => { setQ(''); refresh('') }}>Clear</button>
+          <button type="button" onClick={() => { setQ(''); refreshCurrent() }}>Clear</button>
         </form>
       </section>
 
@@ -361,8 +363,8 @@ export function App() {
                     <td><div>{s.title}</div><div className="mono">{s.body}</div></td>
                     <td><span className={`badge ${s.status}`}>{s.status}</span></td>
                     <td className="row">
-                      <button disabled={busy} onClick={async () => { setBusy(true); try { await setSuggestionStatus(s.id, 'accepted'); await refresh() } finally { setBusy(false) } }}>Accept</button>
-                      <button disabled={busy} onClick={async () => { setBusy(true); try { await setSuggestionStatus(s.id, 'rejected'); await refresh() } finally { setBusy(false) } }}>Reject</button>
+                      <button disabled={busy} onClick={async () => { setBusy(true); try { await setSuggestionStatus(s.id, 'accepted'); await refreshCurrent() } finally { setBusy(false) } }}>Accept</button>
+                      <button disabled={busy} onClick={async () => { setBusy(true); try { await setSuggestionStatus(s.id, 'rejected'); await refreshCurrent() } finally { setBusy(false) } }}>Reject</button>
                     </td>
                   </tr>
                 ))}
@@ -388,8 +390,8 @@ export function App() {
                     </td>
                     <td className="mono">{j.worker_id || '—'}</td>
                     <td className="row">
-                      <button disabled={busy} onClick={async () => { setBusy(true); try { await requeueJob(j.id); await refresh() } finally { setBusy(false) } }}>Retry</button>
-                      <button disabled={busy} onClick={async () => { setBusy(true); try { await cancelJob(j.id); await refresh() } finally { setBusy(false) } }}>Cancel</button>
+                      <button disabled={busy} onClick={async () => { setBusy(true); try { await requeueJob(j.id); await refreshCurrent() } finally { setBusy(false) } }}>Retry</button>
+                      <button disabled={busy} onClick={async () => { setBusy(true); try { await cancelJob(j.id); await refreshCurrent() } finally { setBusy(false) } }}>Cancel</button>
                     </td>
                   </tr>
                 ))}
@@ -406,7 +408,7 @@ export function App() {
         <form onSubmit={onSearch} className="row">
           <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search takes..." />
           <button type="submit">Search</button>
-          <button type="button" onClick={() => { setQ(''); refresh('') }}>Clear</button>
+          <button type="button" onClick={() => { setQ(''); refreshCurrent() }}>Clear</button>
         </form>
       </section>
       <section className="panel grid-2">
@@ -455,7 +457,7 @@ export function App() {
               <button disabled={busy || !newSagaTitle.trim()} onClick={async () => { setBusy(true); try { const s = await createSaga(newSagaTitle.trim()); setNewSagaTitle(''); await refresh(q, s.id, null) } finally { setBusy(false) } }}>Add saga</button>
             </div>
             <div className="row">
-              <select value={selectedSagaId ?? ''} onChange={e => refresh(q, Number(e.target.value) || null, null)}>
+              <select value={selectedSagaId ?? ''} onChange={e => refresh(q, Number(e.target.value) || null, undefined)}>
                 <option value="">Select saga...</option>
                 {sagas.map(s => <option key={s.id} value={s.id}>{s.title}</option>)}
               </select>
@@ -485,7 +487,7 @@ export function App() {
                     const saga = sagas.find(x => x.id === moveTargetSagaId)
                     setStatus(`Moved "${updated.title}" to "${saga?.title ?? '?'}"`)
                     setMoveTargetSagaId(null)
-                    await refresh(q, selectedSagaId, null, true)
+                    await refresh(q, selectedSagaId, null)
                   } catch (err) { setStatus(String(err)) } finally { setBusy(false) }
                 }}>Move</button>
               </div>}
@@ -493,7 +495,7 @@ export function App() {
               <div className="stack">
                 <label>Add segment {selected ? `(from selected take #${selected.id})` : ''}</label>
                 <textarea value={newSegmentText} onChange={e => setNewSegmentText(e.target.value)} placeholder="Segment text / beat..." rows={3} />
-                <button disabled={busy || !selectedEpisodeId || !newSegmentText.trim()} onClick={async () => { if (!selectedEpisodeId) return; setBusy(true); try { await addSegment(selectedEpisodeId, { text: newSegmentText.trim(), take_id: selected?.id, source: selected ? 'transcript' : 'manual', order_index: segments.length }); setNewSegmentText(''); await refresh() } finally { setBusy(false) } }}>Add segment</button>
+                <button disabled={busy || !selectedEpisodeId || !newSegmentText.trim()} onClick={async () => { if (!selectedEpisodeId) return; setBusy(true); try { await addSegment(selectedEpisodeId, { text: newSegmentText.trim(), take_id: selected?.id, source: selected ? 'transcript' : 'manual', order_index: segments.length }); setNewSegmentText(''); await refreshCurrent() } finally { setBusy(false) } }}>Add segment</button>
               </div>
               <Paginated items={segments} label="Story segments">
                 {pageItems => <table>
@@ -511,7 +513,7 @@ export function App() {
             {selectedSagaId ? <>
               <input value={newCanonTitle} onChange={e => setNewCanonTitle(e.target.value)} placeholder="Canon fact title" />
               <textarea value={newCanonFact} onChange={e => setNewCanonFact(e.target.value)} placeholder="Fact..." rows={3} />
-              <button disabled={busy || !newCanonTitle.trim() || !newCanonFact.trim()} onClick={async () => { setBusy(true); try { await proposeCanon(selectedSagaId, newCanonTitle.trim(), newCanonFact.trim()); setNewCanonTitle(''); setNewCanonFact(''); await refresh() } finally { setBusy(false) } }}>Propose canon fact</button>
+              <button disabled={busy || !newCanonTitle.trim() || !newCanonFact.trim()} onClick={async () => { setBusy(true); try { await proposeCanon(selectedSagaId, newCanonTitle.trim(), newCanonFact.trim()); setNewCanonTitle(''); setNewCanonFact(''); await refreshCurrent() } finally { setBusy(false) } }}>Propose canon fact</button>
               <Paginated items={canon} label="Canon facts">
                 {pageItems => <table>
                   <thead><tr><th>Fact</th><th>Status</th><th>Actions</th></tr></thead>
@@ -521,7 +523,7 @@ export function App() {
                     {c.rationale && <div className="mono">why: {c.rationale}</div>}
                     {(c.source_take_id || c.source_segment_id || c.suggestion_id) && <div className="mono">src: take={c.source_take_id ?? '—'} seg={c.source_segment_id ?? '—'} sug={c.suggestion_id ?? '—'}</div>}
                     {c.history && c.history.length > 0 && <details className="mono"><summary>history ({c.history.length})</summary><pre>{c.history.map(h => `${h.created_at} ${h.action} ${h.old_status || ''}→${h.new_status || ''} [${h.actor}] ${h.note || ''}`).join('\n')}</pre></details>}
-                  </td><td><span className={`badge ${c.status}`}>{c.status}</span></td><td className="row"><button disabled={busy} onClick={async () => { setBusy(true); try { await setCanonStatus(c.id, 'accepted'); await refresh() } finally { setBusy(false) } }}>Accept</button><button disabled={busy} onClick={async () => { setBusy(true); try { await setCanonStatus(c.id, 'rejected'); await refresh() } finally { setBusy(false) } }}>Reject</button></td></tr>)}
+                  </td><td><span className={`badge ${c.status}`}>{c.status}</span></td><td className="row"><button disabled={busy} onClick={async () => { setBusy(true); try { await setCanonStatus(c.id, 'accepted'); await refreshCurrent() } finally { setBusy(false) } }}>Accept</button><button disabled={busy} onClick={async () => { setBusy(true); try { await setCanonStatus(c.id, 'rejected'); await refreshCurrent() } finally { setBusy(false) } }}>Reject</button></td></tr>)}
                     {canon.length === 0 && <tr><td colSpan={3} className="empty">No canon facts.</td></tr>}
                   </tbody>
                 </table>}
@@ -544,8 +546,8 @@ export function App() {
               scope={yotoAuth?.scope || '—'}
             </div>
             <div className="row">
-              <button disabled={busy} onClick={async () => { setBusy(true); try { await startYotoDeviceAuth(); setStatus('Yoto device login started'); await refresh() } catch (e) { setStatus(String(e)) } finally { setBusy(false) } }}>Start device login</button>
-              <button disabled={busy || !yotoAuth?.device_auth_pending} onClick={async () => { setBusy(true); try { await completeYotoDeviceAuth(); setStatus('Yoto login complete'); await refresh() } catch (e) { setStatus(String(e)) } finally { setBusy(false) } }}>Check login</button>
+              <button disabled={busy} onClick={async () => { setBusy(true); try { await startYotoDeviceAuth(); setStatus('Yoto device login started'); await refreshCurrent() } catch (e) { setStatus(String(e)) } finally { setBusy(false) } }}>Start device login</button>
+              <button disabled={busy || !yotoAuth?.device_auth_pending} onClick={async () => { setBusy(true); try { await completeYotoDeviceAuth(); setStatus('Yoto login complete'); await refreshCurrent() } catch (e) { setStatus(String(e)) } finally { setBusy(false) } }}>Check login</button>
             </div>
             {yotoAuth?.device_auth_pending && <div className="stack">
               <p>Enter this code at <a href={yotoAuth.device_verification_uri || '#'} target="_blank" rel="noreferrer">{yotoAuth.device_verification_uri}</a>:</p>
@@ -553,7 +555,7 @@ export function App() {
             </div>}
             <div className="row">
               <input type="password" value={yotoRefreshToken} onChange={e => setYotoRefreshToken(e.target.value)} placeholder="Or paste refresh token" />
-              <button disabled={busy || !yotoRefreshToken.trim()} onClick={async () => { setBusy(true); try { await setYotoRefreshToken(yotoRefreshToken.trim()); setYotoRefreshToken(''); setStatus('Yoto refresh token saved'); await refresh() } catch (e) { setStatus(String(e)) } finally { setBusy(false) } }}>Save</button>
+              <button disabled={busy || !yotoRefreshToken.trim()} onClick={async () => { setBusy(true); try { await setYotoRefreshToken(yotoRefreshToken.trim()); setYotoRefreshToken(''); setStatus('Yoto refresh token saved'); await refreshCurrent() } catch (e) { setStatus(String(e)) } finally { setBusy(false) } }}>Save</button>
             </div>
           </div>
           <div className="stack">
@@ -568,7 +570,7 @@ export function App() {
               const ids = yotoTakeIds.split(',').map(x => Number(x.trim())).filter(Boolean)
               if (!ids.length) { setStatus('Enter at least one take ID'); return }
               setBusy(true)
-              try { await stageYotoPublication(yotoTitle.trim(), ids, yotoDescription.trim()); setYotoTitle(''); setYotoDescription(''); setStatus('Yoto plan staged'); await refresh() }
+              try { await stageYotoPublication(yotoTitle.trim(), ids, yotoDescription.trim()); setYotoTitle(''); setYotoDescription(''); setStatus('Yoto plan staged'); await refreshCurrent() }
               catch (e) { setStatus(String(e)) } finally { setBusy(false) }
             }}>Stage plan</button>
             <Paginated items={yotoPublications} label="Yoto plans">
@@ -580,10 +582,10 @@ export function App() {
                     <td><span className={`badge ${p.status}`}>{p.status}</span>{p.error && <div className="mono">{p.error}</div>}</td>
                     <td className="mono">{p.card_id || '—'}</td>
                     <td className="row">
-                      <button disabled={busy || p.status !== 'staged'} onClick={async () => { setBusy(true); try { await approveYotoPublication(p.id); await refresh() } finally { setBusy(false) } }}>Approve</button>
+                      <button disabled={busy || p.status !== 'staged'} onClick={async () => { setBusy(true); try { await approveYotoPublication(p.id); await refreshCurrent() } finally { setBusy(false) } }}>Approve</button>
                       <button disabled={busy || p.status !== 'approved'} onClick={async () => {
                         if (!window.confirm(`Publish "${p.title}" to Yoto? This creates a MYO card.`)) return
-                        setBusy(true); try { await publishYotoPublication(p.id); setStatus('Published to Yoto'); await refresh() } catch (e) { setStatus(String(e)) } finally { setBusy(false) }
+                        setBusy(true); try { await publishYotoPublication(p.id); setStatus('Published to Yoto'); await refreshCurrent() } catch (e) { setStatus(String(e)) } finally { setBusy(false) }
                       }}>Publish</button>
                     </td>
                   </tr>)}
