@@ -39,5 +39,14 @@ def test_upload_keeps_distinct_files_and_only_dedupes_identical_bytes(tmp_path: 
             assert duplicate.json()["duplicate_count"] == 1
             assert duplicate.json()["imported_count"] == 1
             assert duplicate.json()["error_count"] == 0
+            same_name = client.post("/api/takes/upload", files=[
+                ("files", ("clip.m4a", b"first-story")),
+                ("files", ("clip.m4a", b"second-story")),
+                ("files", ("clip.m4a", b"first-story")),
+            ])
+            same_body = same_name.json()
+            assert same_body["imported_count"] == 3, same_body
+            assert same_body["duplicate_count"] == 1, same_body
+            assert same_body["error_count"] == 0, same_body
     finally:
         app.dependency_overrides.clear()

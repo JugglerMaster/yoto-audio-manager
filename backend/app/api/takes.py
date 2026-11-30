@@ -1,3 +1,4 @@
+import uuid
 from pathlib import Path
 from typing import Optional
 
@@ -65,7 +66,9 @@ async def upload_takes(files: list[UploadFile] = File(...), session: Session = D
     results = []
     for file in files:
         filename = Path(file.filename or "upload.bin").name
-        tmp = tmp_dir / filename
+        # Unique scratch path: identical filenames (even across concurrent
+        # uploads) must never share the same temporary file.
+        tmp = tmp_dir / f"{uuid.uuid4().hex}{Path(filename).suffix}"
         try:
             tmp.write_bytes(await file.read())
             take, created = import_file(session, tmp, copy=True)
