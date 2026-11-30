@@ -125,6 +125,18 @@ export function App() {
     finally { setBusy(false) }
   }
 
+  async function onQueueAllPending() {
+    const ids = pendingTakes.map(t => t.id)
+    if (!ids.length) return
+    setBusy(true); setStatus(`Enqueueing transcription for ${ids.length} pending file(s)...`)
+    try {
+      const result = await enqueueTranscription(ids)
+      setStatus(`Queued ${result?.count ?? ids.length} transcription job(s)`)
+      await refresh()
+    } catch (err) { setStatus(String(err)) }
+    finally { setBusy(false) }
+  }
+
   async function onSelect(take: Take, openTab = false) {
     if (openTab) setActiveTab('transcripts')
     setSelected(take)
@@ -241,7 +253,13 @@ export function App() {
 
       <section className="panel grid-2">
         <div>
-          <div className="row between"><h2>Pending audio transcriptions</h2><span className="mono">{pendingTakes.length} pending</span></div>
+          <div className="row between">
+            <h2>Pending audio transcriptions</h2>
+            <div className="row">
+              <span className="mono">{pendingTakes.length} pending</span>
+              <button disabled={busy || pendingTakes.length === 0} onClick={onQueueAllPending}>Queue all pending</button>
+            </div>
+          </div>
           <Paginated items={pendingTakes} label="Pending audio transcriptions">
             {pageItems => <table>
               <thead><tr><th>Title</th><th>Status</th><th>Actions</th></tr></thead>

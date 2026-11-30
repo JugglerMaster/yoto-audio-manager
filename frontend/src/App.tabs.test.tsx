@@ -49,6 +49,7 @@ describe('tabs', () => {
     await screen.findByText('Pending audio transcriptions')
     expect(screen.getByText('Workers')).toBeTruthy()
     expect(screen.getByText('Recent jobs')).toBeTruthy()
+    expect((screen.getByRole('button', { name: 'Queue all pending' }) as HTMLButtonElement).disabled).toBe(true)
     expect(screen.queryByText('Library')).toBeNull()
     expect(screen.queryByText('Transcript reader')).toBeNull()
     expect((screen.getByRole('tab', { name: 'Home' }) as HTMLElement).getAttribute('aria-selected')).toBe('true')
