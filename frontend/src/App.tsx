@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useState } from 'react'
-import { cancelJob, enqueueTranscription, getTranscript, importPath, Job, listJobs, listTakes, listWorkers, requeueJob, Take, Transcript, uploadFile, Worker } from './lib/api'
+import { cancelJob, enqueueTranscription, getTranscript, importPath, Job, listJobs, listTakes, listWorkers, requeueJob, Take, Transcript, uploadFiles, Worker } from './lib/api'
 
 function fmtDuration(seconds?: number | null) {
   if (!seconds && seconds !== 0) return '—'
@@ -54,12 +54,12 @@ export function App() {
   }
 
   async function onUpload(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0]
-    if (!file) return
-    setBusy(true); setStatus(`Uploading ${file.name}...`)
+    const files = Array.from(e.target.files || [])
+    if (!files.length) return
+    setBusy(true); setStatus(`Uploading ${files.length} file(s)...`)
     try {
-      await uploadFile(file)
-      setStatus(`Uploaded ${file.name}`)
+      const result = await uploadFiles(files)
+      setStatus(`Uploaded ${files.length}: imported ${result.imported_count}, duplicates ${result.duplicate_count}, errors ${result.error_count}`)
       await refresh()
     } catch (err) { setStatus(String(err)) }
     finally { setBusy(false); e.target.value = '' }
@@ -96,8 +96,8 @@ export function App() {
           </div>
         </form>
         <div className="stack">
-          <label>Or upload a file</label>
-          <input type="file" accept="audio/*,.m4a,.mp3,.wav,.aac,.flac,.ogg,.opus" onChange={onUpload} disabled={busy} />
+          <label>Or upload files</label>
+          <input type="file" multiple accept="audio/*,.m4a,.mp3,.wav,.aac,.flac,.ogg,.opus" onChange={onUpload} disabled={busy} />
         </div>
       </section>
 

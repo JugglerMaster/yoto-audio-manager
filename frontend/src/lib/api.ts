@@ -65,10 +65,14 @@ export async function importPath(path: string): Promise<any> {
   return (await req(`/api/takes/import-path?${params.toString()}`, { method: 'POST' })).json()
 }
 
-export async function uploadFile(file: File): Promise<any> {
+export async function uploadFiles(files: File[]): Promise<any> {
   const fd = new FormData()
-  fd.append('file', file)
+  for (const file of files) fd.append('files', file)
   return (await req('/api/takes/upload', { method: 'POST', body: fd })).json()
+}
+
+export async function uploadFile(file: File): Promise<any> {
+  return uploadFiles([file])
 }
 
 export async function listJobs(): Promise<Job[]> {

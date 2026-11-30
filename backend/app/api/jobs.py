@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlmodel import Session, select
 
+from app.auth import require_ui_auth
 from app.config import settings
 from app.db import get_session
 from app.models.job import Job
@@ -57,6 +58,7 @@ def list_jobs(
     type: Optional[str] = None,
     limit: int = Query(default=100, le=500),
     session: Session = Depends(get_session),
+    _ui: None = Depends(require_ui_auth),
 ):
     stmt = select(Job).order_by(Job.created_at.desc()).limit(limit)
     if status:
@@ -68,7 +70,7 @@ def list_jobs(
 
 
 @router.post("/transcribe")
-def enqueue_transcriptions(req: EnqueueTranscriptionRequest, session: Session = Depends(get_session)):
+def enqueue_transcriptions(req: EnqueueTranscriptionRequest, session: Session = Depends(get_session), _ui: None = Depends(require_ui_auth)):
     jobs = [serialize_job(enqueue_transcription(session, take_id, profile=req.profile, force=req.force)) for take_id in req.take_ids]
     return {"jobs": jobs, "count": len(jobs)}
 
@@ -104,7 +106,7 @@ def fail(job_id: int, req: FailRequest, session: Session = Depends(get_session),
 
 
 @router.post("/{job_id}/requeue")
-def requeue(job_id: int, session: Session = Depends(get_session)):
+def requeue(job_id: int, session: Session = Depends(get_session), _ui: None = Depends(require_ui_auth)):
     try:
         return requeue_job(session, job_id)
     except ValueError as e:
@@ -112,7 +114,7 @@ def requeue(job_id: int, session: Session = Depends(get_session)):
 
 
 @router.post("/{job_id}/cancel")
-def cancel(job_id: int, session: Session = Depends(get_session)):
+def cancel(job_id: int, session: Session = Depends(get_session), _ui: None = Depends(require_ui_auth)):
     try:
         return cancel_job(session, job_id)
     except ValueError as e:

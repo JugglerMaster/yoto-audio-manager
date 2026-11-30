@@ -10,8 +10,10 @@ from fastapi.staticfiles import StaticFiles
 from app.api.jobs import router as jobs_router
 from app.api.takes import router as takes_router
 from app.api.workers import router as workers_router
+from app.auth import require_mcp_auth
 from app.config import settings
 from app.db import init_db
+from app.mcp_server import mcp_http_app
 
 
 @asynccontextmanager
@@ -31,6 +33,22 @@ app.add_middleware(
 app.include_router(takes_router)
 app.include_router(jobs_router)
 app.include_router(workers_router)
+
+# MCP Streamable HTTP endpoint (FastMCP). Bearer auth required outside dev.
+mcp_app = mcp_http_app()
+
+@app.middleware("http")
+async def mcp_auth_middleware(request, call_next):
+    if request.url.path.startswith("/mcp"):
+        try:
+            require_mcp_auth(request.headers.get("authorization"))
+        except Exception as e:
+            from fastapi.responses import JSONResponse
+            status = getattr(e, "status_code", 401)
+            return JSONResponse({"detail": getattr(e, "detail", "Unauthorized")}, status_code=status)
+    return await call_next(request)
+
+app.mount("/mcp", mcp_app)
 
 
 @app.get("/api/health")

@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from sqlmodel import Session, select
 
 from sqlalchemy import text
+from app.auth import require_ui_auth
 from app.config import settings
 from app.db import get_session
 from app.models.take import Take
@@ -23,6 +24,7 @@ def list_takes(
     limit: int = Query(default=100, le=500),
     offset: int = 0,
     session: Session = Depends(get_session),
+    _ui: None = Depends(require_ui_auth),
 ):
     stmt = select(Take)
     if q:
@@ -44,7 +46,9 @@ def list_takes(
 
 
 @router.get("/{take_id}")
-def get_take(take_id: int, session: Session = Depends(get_session)):
+def get_take(take_id: int, session: Session = Depends(get_session),
+    _ui: None = Depends(require_ui_auth),
+):
     take = session.get(Take, take_id)
     if not take:
         raise HTTPException(status_code=404, detail="Take not found")
@@ -52,17 +56,33 @@ def get_take(take_id: int, session: Session = Depends(get_session)):
 
 
 @router.post("/upload")
-async def upload_take(file: UploadFile = File(...), session: Session = Depends(get_session)):
+async def upload_takes(files: list[UploadFile] = File(...), session: Session = Depends(get_session),
+    _ui: None = Depends(require_ui_auth),
+):
     settings.data_dir.mkdir(parents=True, exist_ok=True)
-    tmp = settings.data_dir / "tmp" / file.filename
-    tmp.parent.mkdir(parents=True, exist_ok=True)
-    content = await file.read()
-    tmp.write_bytes(content)
-    try:
-        take, created = import_file(session, tmp, copy=True)
-    finally:
-        tmp.unlink(missing_ok=True)
-    return {"take": take, "created": created}
+    tmp_dir = settings.data_dir / "tmp"
+    tmp_dir.mkdir(parents=True, exist_ok=True)
+    results = []
+    for file in files:
+        filename = Path(file.filename or "upload.bin").name
+        tmp = tmp_dir / filename
+        try:
+            tmp.write_bytes(await file.read())
+            take, created = import_file(session, tmp, copy=True)
+            results.append({"take": take, "created": created, "filename": filename, "error": None})
+        except Exception as e:
+            results.append({"take": None, "created": False, "filename": filename, "error": str(e)})
+        finally:
+            tmp.unlink(missing_ok=True)
+    imported = [r for r in results if r["created"]]
+    duplicates = [r for r in results if r["take"] and not r["created"]]
+    errors = [r for r in results if r["error"]]
+    return {
+        "results": results,
+        "imported_count": len(imported),
+        "duplicate_count": len(duplicates),
+        "error_count": len(errors),
+    }
 
 
 @router.post("/import-path")
@@ -71,6 +91,7 @@ def import_local_path(
     recursive: bool = True,
     copy: bool = True,
     session: Session = Depends(get_session),
+    _ui: None = Depends(require_ui_auth),
 ):
     p = Path(path)
     if not p.exists():
@@ -79,7 +100,9 @@ def import_local_path(
 
 
 @router.get("/{take_id}/transcript")
-def get_transcript(take_id: int, session: Session = Depends(get_session)):
+def get_transcript(take_id: int, session: Session = Depends(get_session),
+    _ui: None = Depends(require_ui_auth),
+):
     take = session.get(Take, take_id)
     if not take:
         raise HTTPException(status_code=404, detail="Take not found")
@@ -99,12 +122,16 @@ def get_transcript(take_id: int, session: Session = Depends(get_session)):
 
 
 @router.post("/{take_id}/transcribe")
-def transcribe_take(take_id: int, profile: str = "draft-int8-cpu", force: bool = False, session: Session = Depends(get_session)):
+def transcribe_take(take_id: int, profile: str = "draft-int8-cpu", force: bool = False, session: Session = Depends(get_session),
+    _ui: None = Depends(require_ui_auth),
+):
     job = enqueue_transcription(session, take_id, profile=profile, force=force)
     return {"job": serialize_job(job)}
 
 
 @router.get("/{take_id}/jobs")
-def take_jobs(take_id: int, session: Session = Depends(get_session)):
+def take_jobs(take_id: int, session: Session = Depends(get_session),
+    _ui: None = Depends(require_ui_auth),
+):
     jobs = session.exec(select(Job).where(Job.take_id == take_id).order_by(Job.created_at.desc())).all()
     return [serialize_job(j) for j in jobs]
