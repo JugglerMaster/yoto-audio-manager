@@ -69,3 +69,34 @@ def test_upload_keeps_distinct_files_and_only_dedupes_identical_bytes(tmp_path: 
             assert blocked.status_code == 400, blocked.text
     finally:
         app.dependency_overrides.clear()
+
+
+def test_numbered_suffix_files_with_different_bytes_stay_unique(tmp_path: Path, monkeypatch):
+    engine = create_engine(
+        f"sqlite:///{tmp_path / 'numbered.db'}",
+        connect_args={"check_same_thread": False},
+    )
+    SQLModel.metadata.create_all(engine)
+
+    def override_get_session():
+        with Session(engine) as session:
+            yield session
+
+    monkeypatch.setattr(config.settings, "data_dir", tmp_path / "data2")
+    monkeypatch.setattr(config.settings, "audio_dir", tmp_path / "data2" / "audio")
+    app.dependency_overrides[get_session] = override_get_session
+    try:
+        with TestClient(app) as client:
+            response = client.post("/api/takes/upload", files=[
+                ("files", ("story.m4a", b"first-recording")),
+                ("files", ("story 2.m4a", b"second-recording")),
+            ])
+            assert response.status_code == 200, response.text
+            body = response.json()
+            assert body["imported_count"] == 2, body
+            assert body["duplicate_count"] == 0, body
+            assert [r["take"]["sha256"] for r in body["results"]] != [
+                r["take"]["sha256"] for r in body["results"][1:] + body["results"][:1]
+            ]
+    finally:
+        app.dependency_overrides.clear()
