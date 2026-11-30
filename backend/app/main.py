@@ -16,10 +16,14 @@ from app.db import init_db
 from app.mcp_server import mcp_http_app
 
 
+mcp_app = mcp_http_app()
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     init_db()
-    yield
+    async with mcp_app.lifespan(_):
+        yield
 
 
 app = FastAPI(title="Yoto Audio Manager", version="0.1.0", lifespan=lifespan)
@@ -35,7 +39,6 @@ app.include_router(jobs_router)
 app.include_router(workers_router)
 
 # MCP Streamable HTTP endpoint (FastMCP). Bearer auth required outside dev.
-mcp_app = mcp_http_app()
 
 @app.middleware("http")
 async def mcp_auth_middleware(request, call_next):
