@@ -10,18 +10,22 @@ basic = HTTPBasic(auto_error=False)
 
 
 def ui_auth_configured() -> bool:
-    return bool(settings.ui_password) and settings.app_env != "dev"
+    return bool(settings.ui_password) and settings.ui_password != "change-me-ui"
 
 
 def require_ui_auth(request: Request, credentials: Optional[HTTPBasicCredentials] = Depends(basic), x_ui_token: Optional[str] = Header(default=None)):
-    if not ui_auth_configured():
+    # Always allow health/static in dev; in prod require configured password.
+    if settings.app_env == "dev" and not ui_auth_configured():
         return
     token = settings.ui_password
+    if not token or token == "change-me-ui":
+        if settings.app_env != "dev":
+            raise HTTPException(status_code=401, detail="UI_PASSWORD must be configured outside dev")
+        return
     if x_ui_token and secrets.compare_digest(x_ui_token, token):
         return
     if credentials and secrets.compare_digest(credentials.password, token):
         return
-    # allow bearer for programmatic
     auth = request.headers.get("authorization", "")
     if auth.lower().startswith("bearer "):
         provided = auth.split(" ", 1)[1]
