@@ -24,6 +24,9 @@ class Job(SQLModel, table=True):
     attempts: int = Field(default=0)
     max_attempts: int = Field(default=3)
 
+    progress: float = Field(default=0.0)  # 0-100, best-effort from helpers
+    logs_json: Optional[str] = None
+
     created_at: datetime = Field(default_factory=utcnow, index=True)
     updated_at: datetime = Field(default_factory=utcnow, index=True)
     started_at: Optional[datetime] = None

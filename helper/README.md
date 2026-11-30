@@ -21,6 +21,17 @@ yoto-helper --model small --device auto --compute-type int8
 
 Options: `--once`, `--mock`, `--poll-seconds`, `--model`, `--device`, `--compute-type`, `--capabilities`.
 
+## Systemd service (recommended for GPU rig / ollm)
+
+```bash
+sudo YOTO_HELPER_PREFIX=/opt/yoto-helper YOTO_HELPER_USER=yoto ./install-helper.sh
+sudo nano /etc/yoto-helper.env
+sudo systemctl enable --now yoto-helper.service
+sudo journalctl -u yoto-helper.service -f
+```
+
+The service reads config from `/etc/yoto-helper.env`. It restarts automatically; if the host sleeps, the NAS leases expire and jobs requeue. Progress messages are streamed to the job record during download/transcription.
+
 ## Notes
 
 - `av>=10,<16` pinned due faster-whisper/pyav incompatibility.

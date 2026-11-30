@@ -21,6 +21,19 @@ def _loads(value: Optional[str]) -> Any:
     return json.loads(value)
 
 
+def _append_log(job: Job, message: str, level: str = "info", progress: Optional[float] = None) -> None:
+    logs = _loads(job.logs_json)
+    if not isinstance(logs, list):
+        logs = []
+    logs.append({
+        "at": utcnow().isoformat(),
+        "level": level,
+        "message": message,
+        "progress": job.progress if progress is None else progress,
+    })
+    job.logs_json = _dumps(logs[-200:])
+
+
 def enqueue_transcription(session: Session, take_id: int, profile: str = "draft-int8-cpu", force: bool = False) -> Job:
     take = session.get(Take, take_id)
     if not take:
@@ -113,6 +126,8 @@ def claim_job(session: Session, worker_id: str, job_types: list[str], lease_seco
     job.heartbeat_at = now
     job.attempts += 1
     job.started_at = job.started_at or now
+    job.progress = 0.0
+    _append_log(job, f"leased to {worker_id}")
     job.updated_at = now
     if job.take_id:
         take = session.get(Take, job.take_id)
@@ -152,6 +167,8 @@ def complete_job(session: Session, job_id: int, lease_token: str, result: dict) 
     job.status = "succeeded"
     job.result_json = _dumps(result)
     job.error = None
+    job.progress = 100.0
+    _append_log(job, "completed", progress=100.0)
     job.finished_at = now
     job.updated_at = now
     job.lease_expires_at = None
@@ -171,6 +188,7 @@ def fail_job(session: Session, job_id: int, lease_token: str, error: str, retrya
         raise ValueError("Invalid job lease")
     now = utcnow()
     job.error = error
+    _append_log(job, error, level="error")
     job.updated_at = now
     job.lease_expires_at = None
     job.lease_token = None
@@ -209,6 +227,8 @@ def requeue_job(session: Session, job_id: int) -> dict:
     job.lease_expires_at = None
     job.heartbeat_at = None
     job.error = None
+    job.progress = 0.0
+    _append_log(job, "requeued", progress=0.0)
     job.finished_at = None
     job.updated_at = now
     if job.take_id:
@@ -229,6 +249,7 @@ def cancel_job(session: Session, job_id: int) -> dict:
         raise ValueError("Job not found")
     now = utcnow()
     job.status = "cancelled"
+    _append_log(job, "cancelled", level="warning")
     job.finished_at = now
     job.updated_at = now
     job.lease_expires_at = None
@@ -239,6 +260,31 @@ def cancel_job(session: Session, job_id: int) -> dict:
             take.transcript_status = "pending"
             take.transcript_error = "Cancelled"
             session.add(take)
+    session.add(job)
+    session.commit()
+    session.refresh(job)
+    return serialize_job(job)
+
+
+def update_job_progress(
+    session: Session,
+    job_id: int,
+    lease_token: str,
+    progress: float,
+    message: str = "",
+    level: str = "info",
+) -> dict:
+    job = session.get(Job, job_id)
+    if not job or job.lease_token != lease_token or job.status not in ["leased", "running"]:
+        raise ValueError("Invalid job lease")
+    try:
+        value = float(progress)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("progress must be a number") from exc
+    value = max(0.0, min(100.0, value))
+    job.progress = value
+    _append_log(job, message or f"progress {value:.0f}%", level=level, progress=value)
+    job.updated_at = utcnow()
     session.add(job)
     session.commit()
     session.refresh(job)
@@ -259,6 +305,8 @@ def serialize_job(job: Job, include_token: bool = False) -> dict:
         "heartbeat_at": job.heartbeat_at.isoformat() if job.heartbeat_at else None,
         "attempts": job.attempts,
         "max_attempts": job.max_attempts,
+        "progress": job.progress,
+        "logs": _loads(job.logs_json) or [],
         "created_at": job.created_at.isoformat() if job.created_at else None,
         "updated_at": job.updated_at.isoformat() if job.updated_at else None,
         "started_at": job.started_at.isoformat() if job.started_at else None,

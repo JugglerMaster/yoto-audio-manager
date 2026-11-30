@@ -8,7 +8,7 @@ from app.auth import require_ui_auth
 from app.config import settings
 from app.db import get_session
 from app.models.job import Job
-from app.services.jobs import cancel_job, claim_job, complete_job, enqueue_transcription, fail_job, heartbeat_job, requeue_job, serialize_job
+from app.services.jobs import cancel_job, claim_job, complete_job, enqueue_transcription, fail_job, heartbeat_job, requeue_job, serialize_job, update_job_progress
 
 router = APIRouter(prefix="/api/jobs", tags=["jobs"])
 
@@ -29,6 +29,13 @@ class ClaimRequest(BaseModel):
 class HeartbeatRequest(BaseModel):
     lease_token: str
     lease_seconds: int = Field(default=300, ge=30, le=3600)
+
+
+class ProgressRequest(BaseModel):
+    lease_token: str
+    progress: float = Field(ge=0, le=100, description="Best-effort completion percentage")
+    message: str = ""
+    level: str = "info"
 
 
 class CompleteRequest(BaseModel):
@@ -85,6 +92,21 @@ def claim(req: ClaimRequest, session: Session = Depends(get_session), _: None = 
 def heartbeat(job_id: int, req: HeartbeatRequest, session: Session = Depends(get_session), _: None = Depends(require_helper_auth)):
     try:
         return heartbeat_job(session, job_id, lease_token=req.lease_token, lease_seconds=req.lease_seconds)
+    except ValueError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+
+
+@router.post("/{job_id}/progress")
+def progress(job_id: int, req: ProgressRequest, session: Session = Depends(get_session), _: None = Depends(require_helper_auth)):
+    try:
+        return update_job_progress(
+            session,
+            job_id,
+            lease_token=req.lease_token,
+            progress=req.progress,
+            message=req.message,
+            level=req.level,
+        )
     except ValueError as e:
         raise HTTPException(status_code=409, detail=str(e))
 

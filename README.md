@@ -7,7 +7,7 @@ Local-first Yoto audio library, improv-story workspace, and MCP server. Designed
 Implemented slices:
 - FastAPI backend + SQLite/SQLModel
 - Audio import (NAS-visible path or upload), SHA-256 dedupe, basic metadata
-- Durable job queue with lease/heartbeat/complete/fail
+- Durable job queue with lease/heartbeat/progress logs/complete/fail
 - Remote-helper-friendly audio download endpoint: `GET /api/jobs/{id}/audio?lease_token=...`
 - Transcript storage (text + segments + FTS5 index) and take transcript endpoints
 - React UI: library, multi-file upload, job queue, transcript view, enqueue transcription
@@ -99,7 +99,6 @@ Yoto tokens are stored in the local SQLite database; keep the data volume privat
 
 ## Next slices
 
-- Job progress/log streaming and richer worker/job UI
-- Packaged/systemd helper service for GPU rig and ollm
 - Canon provenance/audit history and suggestion-to-canon apply tracking
 - TLS/reverse proxy configuration for LAN or remote access
+- Optional NAS-local Whisper profile (disabled by default)

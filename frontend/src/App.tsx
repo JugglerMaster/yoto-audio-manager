@@ -231,7 +231,12 @@ export function App() {
                 <tr key={j.id}>
                   <td>{j.id}</td>
                   <td>{j.take_id}</td>
-                  <td><span className={`badge ${j.status}`}>{j.status}</span><div className="mono">{j.error || ''}</div></td>
+                  <td>
+                    <span className={`badge ${j.status}`}>{j.status}</span>
+                    <div className="progress" title={`${Math.round(j.progress || 0)}%`}><div style={{width: `${Math.max(0, Math.min(100, j.progress || 0))}%`}} /></div>
+                    <div className="mono">{j.error || ''}</div>
+                    {j.logs && j.logs.length > 0 && <details className="mono"><summary>logs ({j.logs.length})</summary><pre>{j.logs.map(l => `${l.at} [${l.level}] ${l.message}`).join('\n')}</pre></details>}
+                  </td>
                   <td className="mono">{j.worker_id || '—'}</td>
                   <td className="row">
                     <button disabled={busy} onClick={async () => { setBusy(true); try { await requeueJob(j.id); await refresh() } finally { setBusy(false) } }}>Retry</button>

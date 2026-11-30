@@ -1,0 +1,20 @@
+[Unit]
+Description=Yoto Audio Manager compute helper
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=__USER__
+Group=__USER__
+WorkingDirectory=__PREFIX__
+Environment=PYTHONUNBUFFERED=1
+EnvironmentFile=/etc/yoto-helper.env
+ExecStart=__PREFIX__/.venv/bin/yoto-helper
+Restart=always
+RestartSec=10
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

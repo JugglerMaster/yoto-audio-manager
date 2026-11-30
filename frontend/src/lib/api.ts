@@ -26,6 +26,8 @@ export type Job = {
   worker_id?: string | null
   attempts: number
   max_attempts: number
+  progress?: number
+  logs?: { at: string; level: string; message: string; progress?: number }[]
   created_at?: string | null
   updated_at?: string | null
 }

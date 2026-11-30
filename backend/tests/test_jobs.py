@@ -2,7 +2,7 @@ from sqlmodel import Session, SQLModel, create_engine
 
 from app.models.job import Job  # noqa
 from app.models.take import Take
-from app.services.jobs import claim_job, complete_job, enqueue_transcription, heartbeat_job, serialize_job
+from app.services.jobs import claim_job, complete_job, enqueue_transcription, heartbeat_job, serialize_job, update_job_progress
 
 
 def make_session():
@@ -46,3 +46,29 @@ def test_enqueue_claim_complete_job():
     session.refresh(take)
     assert take.transcript_status == "done"
     assert take.transcript_text == "hello"
+
+
+def test_job_progress_logs_and_completion():
+    session = make_session()
+    take = seed_take(session)
+    enqueue_transcription(session, take.id)
+    claimed = claim_job(session, worker_id="worker-logs", job_types=["transcribe"], lease_seconds=60)
+    assert claimed is not None
+
+    progressed = update_job_progress(session, claimed["id"], claimed["lease_token"], 42, "halfway")
+    assert progressed["progress"] == 42
+    assert progressed["logs"][-1]["message"] == "halfway"
+
+    clamped = update_job_progress(session, claimed["id"], claimed["lease_token"], 150, "too high")
+    assert clamped["progress"] == 100
+
+    done = complete_job(session, claimed["id"], claimed["lease_token"], result={"text": "done"})
+    assert done["progress"] == 100
+    assert done["logs"][-1]["message"] == "completed"
+
+    try:
+        update_job_progress(session, claimed["id"], "wrong-token", 10, "nope")
+    except ValueError as exc:
+        assert "Invalid job lease" in str(exc)
+    else:
+        raise AssertionError("invalid lease should be rejected")

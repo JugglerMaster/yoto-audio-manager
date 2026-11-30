@@ -78,6 +78,14 @@ class HelperWorker:
         r = self.client.post(f"/api/jobs/{job_id}/heartbeat", json={"lease_token": lease_token, "lease_seconds": 300})
         r.raise_for_status()
 
+    def progress(self, job_id: int, lease_token: str, value: float, message: str = "") -> None:
+        r = self.client.post(f"/api/jobs/{job_id}/progress", json={
+            "lease_token": lease_token,
+            "progress": value,
+            "message": message,
+        })
+        r.raise_for_status()
+
     def complete(self, job_id: int, lease_token: str, result: dict):
         r = self.client.post(f"/api/jobs/{job_id}/complete", json={"lease_token": lease_token, "result": result})
         r.raise_for_status()
@@ -107,6 +115,7 @@ class HelperWorker:
             "device": self.device,
             "compute_type": self.compute_type,
             "faster_whisper": False,
+            "progress": True,
         }
         try:
             import faster_whisper  # noqa: F401
@@ -124,6 +133,7 @@ class HelperWorker:
         tmp_path: Optional[Path] = None
         try:
             self.heartbeat(job_id, lease_token)
+            self.progress(job_id, lease_token, 5, "claimed")
             if mock:
                 result = {
                     "text": f"[mock transcript] {audio_name}",
@@ -131,8 +141,11 @@ class HelperWorker:
                     "model": "mock",
                     "audio_name": audio_name,
                 }
+                self.progress(job_id, lease_token, 100, "mock transcript ready")
             else:
+                self.progress(job_id, lease_token, 20, "downloading audio")
                 tmp_path = self.download_audio(job_id, lease_token, suffix=suffix)
+                self.progress(job_id, lease_token, 40, "audio downloaded")
                 profile = payload.get("profile", "")
                 model_size = self.model_size
                 if "tiny" in profile: model_size = "tiny"
@@ -140,8 +153,10 @@ class HelperWorker:
                 elif "small" in profile: model_size = "small"
                 elif "medium" in profile: model_size = "medium"
                 elif "large" in profile: model_size = "large-v3"
+                self.progress(job_id, lease_token, 50, f"transcribing with {model_size}/{self.device}/{self.compute_type}")
                 result = transcribe_file(tmp_path, model_size=model_size, device=self.device, compute_type=self.compute_type)
                 result["audio_name"] = audio_name
+                self.progress(job_id, lease_token, 90, "transcription complete")
             self.complete(job_id, lease_token, result)
         except Exception as e:
             try:
