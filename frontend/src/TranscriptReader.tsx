@@ -1,4 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react'
+import { Paginated } from './Paginated'
 import type { Transcript } from './lib/api'
 
 export function formatTimestamp(seconds?: number | null): string {
@@ -89,15 +90,17 @@ export function TranscriptReader({ transcript, title }: { transcript: Transcript
           {needle && matchCount === 0 && <p className="empty">No matches.</p>}
         </div>
       ) : (
-        <ol className="transcript-body segment-list" aria-label="Transcript segments">
-          {filteredSegments.map(s => (
-            <li key={s.idx}>
-              <span className="mono segment-time">{formatTimestamp(s.start)}–{formatTimestamp(s.end)}</span>
-              <span>{highlight(s.text, query)}</span>
-            </li>
-          ))}
-          {filteredSegments.length === 0 && <li className="empty">No matching segments.</li>}
-        </ol>
+        <Paginated items={filteredSegments} label="Transcript segments">
+          {pageItems => <ol className="transcript-body segment-list" aria-label="Transcript segments">
+            {pageItems.map(s => (
+              <li key={s.idx}>
+                <span className="mono segment-time">{formatTimestamp(s.start)}–{formatTimestamp(s.end)}</span>
+                <span>{highlight(s.text, query)}</span>
+              </li>
+            ))}
+            {filteredSegments.length === 0 && <li className="empty">No matching segments.</li>}
+          </ol>}
+        </Paginated>
       )}
     </div>
   )

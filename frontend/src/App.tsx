@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useState } from 'react'
 import { TranscriptReader } from './TranscriptReader'
 import { UploadReview, type UploadDuplicate } from './UploadReview'
+import { Paginated } from './Paginated'
 import { addSegment, approveYotoPublication, cancelJob, completeYotoDeviceAuth, createEpisode, createSaga, deleteTake, enqueueTranscription, getTranscript, getUiToken, getYotoAuthStatus, importPath, Job, listCanon, listEpisodes, listJobs, listSagas, listSegments, listSuggestions, listTakes, listWorkers, listYotoPublications, proposeCanon, publishYotoPublication, requeueJob, setCanonStatus, setSuggestionStatus, setUiToken, setYotoRefreshToken, stageYotoPublication, startYotoDeviceAuth, Take, Transcript, uploadFiles, CanonFact, Episode, Saga, StorySegment, Suggestion, Worker, YotoAuthStatus, YotoPublication } from './lib/api'
 
 function fmtDuration(seconds?: number | null) {
@@ -241,77 +242,85 @@ export function App() {
       <section className="panel grid-2">
         <div>
           <div className="row between"><h2>Pending audio transcriptions</h2><span className="mono">{pendingTakes.length} pending</span></div>
-          <table>
-            <thead><tr><th>Title</th><th>Status</th><th>Actions</th></tr></thead>
-            <tbody>
-              {pendingTakes.map(t => (
-                <tr key={t.id}>
-                  <td><div>{t.title}</div><div className="mono">{t.original_filename}</div></td>
-                  <td><span className={`badge ${t.transcript_status}`}>{t.transcript_status}</span></td>
-                  <td className="row">
-                    <button disabled={busy} onClick={() => onTranscribe(t)}>Transcribe</button>
-                    <button disabled={busy} onClick={() => onSelect(t, true)}>Open reader</button>
-                  </td>
-                </tr>
-              ))}
-              {pendingTakes.length === 0 && <tr><td colSpan={3} className="empty">No pending audio — everything is transcribed.</td></tr>}
-            </tbody>
-          </table>
+          <Paginated items={pendingTakes} label="Pending audio transcriptions">
+            {pageItems => <table>
+              <thead><tr><th>Title</th><th>Status</th><th>Actions</th></tr></thead>
+              <tbody>
+                {pageItems.map(t => (
+                  <tr key={t.id}>
+                    <td><div>{t.title}</div><div className="mono">{t.original_filename}</div></td>
+                    <td><span className={`badge ${t.transcript_status}`}>{t.transcript_status}</span></td>
+                    <td className="row">
+                      <button disabled={busy} onClick={() => onTranscribe(t)}>Transcribe</button>
+                      <button disabled={busy} onClick={() => onSelect(t, true)}>Open reader</button>
+                    </td>
+                  </tr>
+                ))}
+                {pendingTakes.length === 0 && <tr><td colSpan={3} className="empty">No pending audio — everything is transcribed.</td></tr>}
+              </tbody>
+            </table>}
+          </Paginated>
         </div>
         <div>
           <h3>Workers</h3>
-          <table>
-            <thead><tr><th>ID</th><th>Status</th><th>Last seen</th><th>Model</th></tr></thead>
-            <tbody>
-              {workers.map(w => <tr key={w.id}><td className="mono">{w.id}</td><td><span className={`badge ${w.status}`}>{w.status}</span></td><td className="mono">{w.last_seen_at ? new Date(w.last_seen_at).toLocaleTimeString() : '—'}</td><td className="mono">{w.capabilities?.model || '—'} {w.capabilities?.device ? `(${w.capabilities.device}/${w.capabilities.compute_type || ''})` : ''}</td></tr>)}
-              {workers.length === 0 && <tr><td colSpan={4} className="empty">No workers seen.</td></tr>}
-            </tbody>
-          </table>
+          <Paginated items={workers} label="Workers">
+            {pageItems => <table>
+              <thead><tr><th>ID</th><th>Status</th><th>Last seen</th><th>Model</th></tr></thead>
+              <tbody>
+                {pageItems.map(w => <tr key={w.id}><td className="mono">{w.id}</td><td><span className={`badge ${w.status}`}>{w.status}</span></td><td className="mono">{w.last_seen_at ? new Date(w.last_seen_at).toLocaleTimeString() : '—'}</td><td className="mono">{w.capabilities?.model || '—'} {w.capabilities?.device ? `(${w.capabilities.device}/${w.capabilities.compute_type || ''})` : ''}</td></tr>)}
+                {workers.length === 0 && <tr><td colSpan={4} className="empty">No workers seen.</td></tr>}
+              </tbody>
+            </table>}
+          </Paginated>
 
           <h3>Suggestions (staged)</h3>
-          <table>
-            <thead><tr><th>ID</th><th>Kind</th><th>Title</th><th>Status</th><th>Actions</th></tr></thead>
-            <tbody>
-              {suggestions.map(s => (
-                <tr key={s.id}>
-                  <td>{s.id}</td>
-                  <td className="mono">{s.kind}</td>
-                  <td><div>{s.title}</div><div className="mono">{s.body}</div></td>
-                  <td><span className={`badge ${s.status}`}>{s.status}</span></td>
-                  <td className="row">
-                    <button disabled={busy} onClick={async () => { setBusy(true); try { await setSuggestionStatus(s.id, 'accepted'); await refresh() } finally { setBusy(false) } }}>Accept</button>
-                    <button disabled={busy} onClick={async () => { setBusy(true); try { await setSuggestionStatus(s.id, 'rejected'); await refresh() } finally { setBusy(false) } }}>Reject</button>
-                  </td>
-                </tr>
-              ))}
-              {suggestions.length === 0 && <tr><td colSpan={5} className="empty">No suggestions.</td></tr>}
-            </tbody>
-          </table>
+          <Paginated items={suggestions} label="Suggestions">
+            {pageItems => <table>
+              <thead><tr><th>ID</th><th>Kind</th><th>Title</th><th>Status</th><th>Actions</th></tr></thead>
+              <tbody>
+                {pageItems.map(s => (
+                  <tr key={s.id}>
+                    <td>{s.id}</td>
+                    <td className="mono">{s.kind}</td>
+                    <td><div>{s.title}</div><div className="mono">{s.body}</div></td>
+                    <td><span className={`badge ${s.status}`}>{s.status}</span></td>
+                    <td className="row">
+                      <button disabled={busy} onClick={async () => { setBusy(true); try { await setSuggestionStatus(s.id, 'accepted'); await refresh() } finally { setBusy(false) } }}>Accept</button>
+                      <button disabled={busy} onClick={async () => { setBusy(true); try { await setSuggestionStatus(s.id, 'rejected'); await refresh() } finally { setBusy(false) } }}>Reject</button>
+                    </td>
+                  </tr>
+                ))}
+                {suggestions.length === 0 && <tr><td colSpan={5} className="empty">No suggestions.</td></tr>}
+              </tbody>
+            </table>}
+          </Paginated>
 
           <h3>Recent jobs</h3>
-          <table>
-            <thead><tr><th>ID</th><th>Take</th><th>Status</th><th>Worker</th><th>Actions</th></tr></thead>
-            <tbody>
-              {jobs.map(j => (
-                <tr key={j.id}>
-                  <td>{j.id}</td>
-                  <td>{j.take_id}</td>
-                  <td>
-                    <span className={`badge ${j.status}`}>{j.status}</span>
-                    <div className="progress" title={`${Math.round(j.progress || 0)}%`}><div style={{width: `${Math.max(0, Math.min(100, j.progress || 0))}%`}} /></div>
-                    <div className="mono">{j.error || ''}</div>
-                    {j.logs && j.logs.length > 0 && <details className="mono"><summary>logs ({j.logs.length})</summary><pre>{j.logs.map(l => `${l.at} [${l.level}] ${l.message}`).join('\n')}</pre></details>}
-                  </td>
-                  <td className="mono">{j.worker_id || '—'}</td>
-                  <td className="row">
-                    <button disabled={busy} onClick={async () => { setBusy(true); try { await requeueJob(j.id); await refresh() } finally { setBusy(false) } }}>Retry</button>
-                    <button disabled={busy} onClick={async () => { setBusy(true); try { await cancelJob(j.id); await refresh() } finally { setBusy(false) } }}>Cancel</button>
-                  </td>
-                </tr>
-              ))}
-              {jobs.length === 0 && <tr><td colSpan={5} className="empty">No jobs.</td></tr>}
-            </tbody>
-          </table>
+          <Paginated items={jobs} label="Recent jobs">
+            {pageItems => <table>
+              <thead><tr><th>ID</th><th>Take</th><th>Status</th><th>Worker</th><th>Actions</th></tr></thead>
+              <tbody>
+                {pageItems.map(j => (
+                  <tr key={j.id}>
+                    <td>{j.id}</td>
+                    <td>{j.take_id}</td>
+                    <td>
+                      <span className={`badge ${j.status}`}>{j.status}</span>
+                      <div className="progress" title={`${Math.round(j.progress || 0)}%`}><div style={{width: `${Math.max(0, Math.min(100, j.progress || 0))}%`}} /></div>
+                      <div className="mono">{j.error || ''}</div>
+                      {j.logs && j.logs.length > 0 && <details className="mono"><summary>logs ({j.logs.length})</summary><pre>{j.logs.map(l => `${l.at} [${l.level}] ${l.message}`).join('\n')}</pre></details>}
+                    </td>
+                    <td className="mono">{j.worker_id || '—'}</td>
+                    <td className="row">
+                      <button disabled={busy} onClick={async () => { setBusy(true); try { await requeueJob(j.id); await refresh() } finally { setBusy(false) } }}>Retry</button>
+                      <button disabled={busy} onClick={async () => { setBusy(true); try { await cancelJob(j.id); await refresh() } finally { setBusy(false) } }}>Cancel</button>
+                    </td>
+                  </tr>
+                ))}
+                {jobs.length === 0 && <tr><td colSpan={5} className="empty">No jobs.</td></tr>}
+              </tbody>
+            </table>}
+          </Paginated>
         </div>
       </section>
       </>}
@@ -327,20 +336,22 @@ export function App() {
       <section className="panel grid-2">
         <div>
           <div className="row between"><h2>Library</h2><span className="mono">{takes.length} items · click a take to open the reader</span></div>
-          <table>
-            <thead><tr><th>Title</th><th>Duration</th><th>Transcript</th><th>Actions</th></tr></thead>
-            <tbody>
-              {takes.map(t => (
-                <tr key={t.id} className={selected?.id === t.id ? 'selected' : ''} onClick={() => onSelect(t)}>
-                  <td><div>{t.title}</div><div className="mono">{t.original_filename}</div></td>
-                  <td>{fmtDuration(t.duration_seconds)}</td>
-                  <td><span className={`badge ${t.transcript_status}`}>{t.transcript_status}</span>{t.duplicate_of && <div className="mono">dup of #{t.duplicate_of}</div>}</td>
-                  <td><button disabled={busy} onClick={(e) => { e.stopPropagation(); onTranscribe(t) }}>Transcribe</button></td>
-                </tr>
-              ))}
-              {takes.length === 0 && <tr><td colSpan={4} className="empty">No takes imported yet.</td></tr>}
-            </tbody>
-          </table>
+          <Paginated items={takes} label="Library">
+            {pageItems => <table>
+              <thead><tr><th>Title</th><th>Duration</th><th>Transcript</th><th>Actions</th></tr></thead>
+              <tbody>
+                {pageItems.map(t => (
+                  <tr key={t.id} className={selected?.id === t.id ? 'selected' : ''} onClick={() => onSelect(t)}>
+                    <td><div>{t.title}</div><div className="mono">{t.original_filename}</div></td>
+                    <td>{fmtDuration(t.duration_seconds)}</td>
+                    <td><span className={`badge ${t.transcript_status}`}>{t.transcript_status}</span>{t.duplicate_of && <div className="mono">dup of #{t.duplicate_of}</div>}</td>
+                    <td><button disabled={busy} onClick={(e) => { e.stopPropagation(); onTranscribe(t) }}>Transcribe</button></td>
+                  </tr>
+                ))}
+                {takes.length === 0 && <tr><td colSpan={4} className="empty">No takes imported yet.</td></tr>}
+              </tbody>
+            </table>}
+          </Paginated>
         </div>
         <div>
           <h2>Transcript reader</h2>
@@ -386,13 +397,15 @@ export function App() {
                 <textarea value={newSegmentText} onChange={e => setNewSegmentText(e.target.value)} placeholder="Segment text / beat..." rows={3} />
                 <button disabled={busy || !selectedEpisodeId || !newSegmentText.trim()} onClick={async () => { if (!selectedEpisodeId) return; setBusy(true); try { await addSegment(selectedEpisodeId, { text: newSegmentText.trim(), take_id: selected?.id, source: selected ? 'transcript' : 'manual', order_index: segments.length }); setNewSegmentText(''); await refresh() } finally { setBusy(false) } }}>Add segment</button>
               </div>
-              <table>
-                <thead><tr><th>#</th><th>Text</th><th>Source</th></tr></thead>
-                <tbody>
-                  {segments.map(seg => <tr key={seg.id}><td>{seg.order_index}</td><td>{seg.text}<div className="mono">take={seg.take_id ?? '—'}</div></td><td className="mono">{seg.source}</td></tr>)}
-                  {segments.length === 0 && <tr><td colSpan={3} className="empty">No segments.</td></tr>}
-                </tbody>
-              </table>
+              <Paginated items={segments} label="Story segments">
+                {pageItems => <table>
+                  <thead><tr><th>#</th><th>Text</th><th>Source</th></tr></thead>
+                  <tbody>
+                    {pageItems.map(seg => <tr key={seg.id}><td>{seg.order_index}</td><td>{seg.text}<div className="mono">take={seg.take_id ?? '—'}</div></td><td className="mono">{seg.source}</td></tr>)}
+                    {segments.length === 0 && <tr><td colSpan={3} className="empty">No segments.</td></tr>}
+                  </tbody>
+                </table>}
+              </Paginated>
             </>}
           </div>
           <div className="stack">
@@ -401,18 +414,20 @@ export function App() {
               <input value={newCanonTitle} onChange={e => setNewCanonTitle(e.target.value)} placeholder="Canon fact title" />
               <textarea value={newCanonFact} onChange={e => setNewCanonFact(e.target.value)} placeholder="Fact..." rows={3} />
               <button disabled={busy || !newCanonTitle.trim() || !newCanonFact.trim()} onClick={async () => { setBusy(true); try { await proposeCanon(selectedSagaId, newCanonTitle.trim(), newCanonFact.trim()); setNewCanonTitle(''); setNewCanonFact(''); await refresh() } finally { setBusy(false) } }}>Propose canon fact</button>
-              <table>
-                <thead><tr><th>Fact</th><th>Status</th><th>Actions</th></tr></thead>
-                <tbody>
-                  {canon.map(c => <tr key={c.id}><td>
-                  <div>{c.title}</div><div className="mono">{c.fact}</div>
-                  {c.rationale && <div className="mono">why: {c.rationale}</div>}
-                  {(c.source_take_id || c.source_segment_id || c.suggestion_id) && <div className="mono">src: take={c.source_take_id ?? '—'} seg={c.source_segment_id ?? '—'} sug={c.suggestion_id ?? '—'}</div>}
-                  {c.history && c.history.length > 0 && <details className="mono"><summary>history ({c.history.length})</summary><pre>{c.history.map(h => `${h.created_at} ${h.action} ${h.old_status || ''}→${h.new_status || ''} [${h.actor}] ${h.note || ''}`).join('\n')}</pre></details>}
-                </td><td><span className={`badge ${c.status}`}>{c.status}</span></td><td className="row"><button disabled={busy} onClick={async () => { setBusy(true); try { await setCanonStatus(c.id, 'accepted'); await refresh() } finally { setBusy(false) } }}>Accept</button><button disabled={busy} onClick={async () => { setBusy(true); try { await setCanonStatus(c.id, 'rejected'); await refresh() } finally { setBusy(false) } }}>Reject</button></td></tr>)}
-                  {canon.length === 0 && <tr><td colSpan={3} className="empty">No canon facts.</td></tr>}
-                </tbody>
-              </table>
+              <Paginated items={canon} label="Canon facts">
+                {pageItems => <table>
+                  <thead><tr><th>Fact</th><th>Status</th><th>Actions</th></tr></thead>
+                  <tbody>
+                    {pageItems.map(c => <tr key={c.id}><td>
+                    <div>{c.title}</div><div className="mono">{c.fact}</div>
+                    {c.rationale && <div className="mono">why: {c.rationale}</div>}
+                    {(c.source_take_id || c.source_segment_id || c.suggestion_id) && <div className="mono">src: take={c.source_take_id ?? '—'} seg={c.source_segment_id ?? '—'} sug={c.suggestion_id ?? '—'}</div>}
+                    {c.history && c.history.length > 0 && <details className="mono"><summary>history ({c.history.length})</summary><pre>{c.history.map(h => `${h.created_at} ${h.action} ${h.old_status || ''}→${h.new_status || ''} [${h.actor}] ${h.note || ''}`).join('\n')}</pre></details>}
+                  </td><td><span className={`badge ${c.status}`}>{c.status}</span></td><td className="row"><button disabled={busy} onClick={async () => { setBusy(true); try { await setCanonStatus(c.id, 'accepted'); await refresh() } finally { setBusy(false) } }}>Accept</button><button disabled={busy} onClick={async () => { setBusy(true); try { await setCanonStatus(c.id, 'rejected'); await refresh() } finally { setBusy(false) } }}>Reject</button></td></tr>)}
+                    {canon.length === 0 && <tr><td colSpan={3} className="empty">No canon facts.</td></tr>}
+                  </tbody>
+                </table>}
+              </Paginated>
             </> : <p className="empty">Select a saga to manage canon.</p>}
           </div>
         </div>
@@ -458,24 +473,26 @@ export function App() {
               try { await stageYotoPublication(yotoTitle.trim(), ids, yotoDescription.trim()); setYotoTitle(''); setYotoDescription(''); setStatus('Yoto plan staged'); await refresh() }
               catch (e) { setStatus(String(e)) } finally { setBusy(false) }
             }}>Stage plan</button>
-            <table>
-              <thead><tr><th>Plan</th><th>Status</th><th>Card</th><th>Actions</th></tr></thead>
-              <tbody>
-                {yotoPublications.map(p => <tr key={p.id}>
-                  <td><div>{p.title}</div><div className="mono">{p.description}</div></td>
-                  <td><span className={`badge ${p.status}`}>{p.status}</span>{p.error && <div className="mono">{p.error}</div>}</td>
-                  <td className="mono">{p.card_id || '—'}</td>
-                  <td className="row">
-                    <button disabled={busy || p.status !== 'staged'} onClick={async () => { setBusy(true); try { await approveYotoPublication(p.id); await refresh() } finally { setBusy(false) } }}>Approve</button>
-                    <button disabled={busy || p.status !== 'approved'} onClick={async () => {
-                      if (!window.confirm(`Publish "${p.title}" to Yoto? This creates a MYO card.`)) return
-                      setBusy(true); try { await publishYotoPublication(p.id); setStatus('Published to Yoto'); await refresh() } catch (e) { setStatus(String(e)) } finally { setBusy(false) }
-                    }}>Publish</button>
-                  </td>
-                </tr>)}
-                {yotoPublications.length === 0 && <tr><td colSpan={4} className="empty">No Yoto plans.</td></tr>}
-              </tbody>
-            </table>
+            <Paginated items={yotoPublications} label="Yoto plans">
+              {pageItems => <table>
+                <thead><tr><th>Plan</th><th>Status</th><th>Card</th><th>Actions</th></tr></thead>
+                <tbody>
+                  {pageItems.map(p => <tr key={p.id}>
+                    <td><div>{p.title}</div><div className="mono">{p.description}</div></td>
+                    <td><span className={`badge ${p.status}`}>{p.status}</span>{p.error && <div className="mono">{p.error}</div>}</td>
+                    <td className="mono">{p.card_id || '—'}</td>
+                    <td className="row">
+                      <button disabled={busy || p.status !== 'staged'} onClick={async () => { setBusy(true); try { await approveYotoPublication(p.id); await refresh() } finally { setBusy(false) } }}>Approve</button>
+                      <button disabled={busy || p.status !== 'approved'} onClick={async () => {
+                        if (!window.confirm(`Publish "${p.title}" to Yoto? This creates a MYO card.`)) return
+                        setBusy(true); try { await publishYotoPublication(p.id); setStatus('Published to Yoto'); await refresh() } catch (e) { setStatus(String(e)) } finally { setBusy(false) }
+                      }}>Publish</button>
+                    </td>
+                  </tr>)}
+                  {yotoPublications.length === 0 && <tr><td colSpan={4} className="empty">No Yoto plans.</td></tr>}
+                </tbody>
+              </table>}
+            </Paginated>
           </div>
         </div>
       </section>

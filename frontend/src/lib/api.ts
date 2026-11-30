@@ -103,7 +103,7 @@ async function req(url: string, init?: RequestInit) {
 }
 
 export async function listTakes(q = ''): Promise<Take[]> {
-  const params = new URLSearchParams()
+  const params = new URLSearchParams({ limit: '500' })
   if (q) params.set('q', q)
   return (await req(`/api/takes?${params.toString()}`)).json()
 }
@@ -128,7 +128,7 @@ export async function uploadFile(file: File): Promise<any> {
 }
 
 export async function listJobs(): Promise<Job[]> {
-  return (await req('/api/jobs?limit=50')).json()
+  return (await req('/api/jobs?limit=500')).json()
 }
 
 export async function listWorkers(): Promise<Worker[]> {
@@ -155,7 +155,7 @@ export async function cancelJob(jobId: number): Promise<Job> {
 }
 
 export async function listSuggestions(): Promise<Suggestion[]> {
-  return (await req('/api/suggestions?limit=50')).json()
+  return (await req('/api/suggestions?limit=500')).json()
 }
 
 export async function setSuggestionStatus(id: number, status: string): Promise<Suggestion> {
