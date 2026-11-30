@@ -1,0 +1,36 @@
+from pathlib import Path
+
+from sqlmodel import Session, SQLModel, create_engine
+
+from app.models.take import Take  # noqa: F401
+from app.services.importer import import_file, parse_recorded_at
+
+
+def make_session():
+    engine = create_engine("sqlite://")
+    SQLModel.metadata.create_all(engine)
+    return Session(engine)
+
+
+def test_parse_recorded_at_voice_memo_name(tmp_path: Path):
+    p = tmp_path / "2025-03-14 19.42.10.m4a"
+    p.write_bytes(b"fake")
+    dt = parse_recorded_at(p)
+    assert dt is not None
+    assert dt.year == 2025 and dt.month == 3 and dt.day == 14
+
+
+def test_import_file_dedupes_by_sha(tmp_path: Path, monkeypatch):
+    from app import config
+
+    audio_dir = tmp_path / "audio"
+    monkeypatch.setattr(config.settings, "audio_dir", audio_dir)
+    src = tmp_path / "clip.m4a"
+    src.write_bytes(b"same-bytes")
+    session = make_session()
+    take1, created1 = import_file(session, src, copy=True)
+    take2, created2 = import_file(session, src, copy=True)
+    assert created1 is True
+    assert created2 is False
+    assert take1.id == take2.id
+    assert take1.sha256 == take2.sha256
