@@ -2,7 +2,7 @@
 
 ## NAS (Docker Compose)
 
-Target: `dadisc01@nasomv`, app dir `/home/dadisc01/yoto-audio-manager`, LAN port `8789` (Portainer uses 8000).
+Target: `dadisc01@nasomv`, app dir `/home/dadisc01/yoto-audio-manager`, LAN port `8789` (Portainer uses 8000). HTTPS is provided by Tailscale Serve at `https://nasomv.tailc05f54.ts.net/` (see below); the plain HTTP LAN URL still works.
 
 ```bash
 rsync -az --delete \
@@ -24,7 +24,7 @@ ssh dadisc01@nasomv 'cd /home/dadisc01/yoto-audio-manager && \
 
 ```env
 APP_ENV=prod
-ALLOW_ORIGINS=http://nasomv:8789,http://192.168.1.33:8789
+ALLOW_ORIGINS=http://nasomv:8789,http://192.168.1.33:8789,https://nasomv.tailc05f54.ts.net
 UI_PASSWORD=<strong-random>
 MCP_BEARER_TOKEN=<strong-random>
 HELPER_BEARER_TOKEN=<strong-random>
@@ -35,6 +35,25 @@ YOTO_CLIENT_ID=<yoto-client-id>
 YOTO_CLIENT_SECRET=<yoto-client-secret-if-confidential>
 YOTO_SCOPE=user:content:manage offline_access
 ```
+
+## HTTPS via Tailscale Serve (iPhone-trusted)
+
+The NAS already runs Tailscale and MagicDNS is enabled. Tailscale Serve issues a Let's Encrypt certificate for the `ts.net` hostname, so iOS trusts it without installing a CA profile. The iPhone must be connected to the same tailnet.
+
+```bash
+ssh dadisc01@nasomv
+sudo tailscale serve --bg 8789
+tailscale serve status
+```
+
+Result:
+
+```text
+https://nasomv.tailc05f54.ts.net/
+|-- proxy http://127.0.0.1:8789
+```
+
+Open that URL on the iPhone while Tailscale is connected. To turn it off: `sudo tailscale serve --https=443 off` (or `sudo tailscale serve reset`). This exposes the app **only to your tailnet**, not the public internet. If you want public access later, use Funnel or a real domain + reverse proxy instead.
 
 ## Helper (GPU rig / ollm)
 
@@ -52,5 +71,5 @@ Mock mode: `yoto-helper --mock --once`.
 
 ## MCP client
 
-MCP endpoint: `http://192.168.1.33:8789/mcp/` (Streamable HTTP), `Authorization: Bearer <MCP_BEARER_TOKEN>`.
+MCP endpoint: `https://nasomv.tailc05f54.ts.net/mcp/` (or `http://192.168.1.33:8789/mcp/` on LAN), Streamable HTTP, `Authorization: Bearer <MCP_BEARER_TOKEN>`.
 Tools are read/analyze/staged-enqueue only; no silent Yoto publish/canon mutation.

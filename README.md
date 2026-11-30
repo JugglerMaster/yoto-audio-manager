@@ -51,7 +51,7 @@ cp .env.example .env
 docker compose up -d --build
 ```
 
-App: `http://nasomv:8000` (or NAS IP). Data persists in `./data`.
+App: `http://192.168.1.33:8789` on the LAN, or `https://nasomv.tailc05f54.ts.net` over Tailscale (iPhone-trusted HTTPS; see `DEPLOY.md`). Data persists in `./data`.
 
 ## Importing Voice Memos
 
@@ -75,9 +75,9 @@ cd helper
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e .
 # mock mode
-yoto-helper --nas-url http://nasomv:8000 --token $HELPER_BEARER_TOKEN --mock
+yoto-helper --nas-url http://192.168.1.33:8789 --token $HELPER_BEARER_TOKEN --mock
 # real mode (install faster-whisper in env first)
-yoto-helper --nas-url http://nasomv:8000 --token $HELPER_BEARER_TOKEN
+yoto-helper --nas-url http://192.168.1.33:8789 --token $HELPER_BEARER_TOKEN
 ```
 
 ## Yoto publishing workflow
@@ -93,12 +93,12 @@ Yoto tokens are stored in the local SQLite database; keep the data volume privat
 ## Security notes
 
 - Do not expose publicly. For LAN, set strong `UI_PASSWORD`, `MCP_BEARER_TOKEN`, `HELPER_BEARER_TOKEN`.
-- Add TLS/reverse proxy before real password use on LAN.
+- Use the Tailscale Serve HTTPS URL for iPhone/remote clients; keep plain HTTP for trusted wired LAN only.
 - Helper auth is dev-permissive if token is unset/default; set `HELPER_BEARER_TOKEN` in deployment.
 - Yoto API calls should be mocked in tests; never hit live Yoto in CI/tests.
 
 ## Next slices
 
-- Canon provenance/audit history and suggestion-to-canon apply tracking
-- TLS/reverse proxy configuration for LAN or remote access
 - Optional NAS-local Whisper profile (disabled by default)
+- Broader job cancellation and progress alerting
+- Public-domain reverse proxy only if remote access outside Tailscale is needed
