@@ -174,6 +174,10 @@ export async function listEpisodes(sagaId: number): Promise<Episode[]> { return 
 export async function createEpisode(sagaId: number, title: string, order_index = 0): Promise<Episode> {
   return (await req(`/api/story/sagas/${sagaId}/episodes`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title, order_index }) })).json()
 }
+export async function moveEpisode(episodeId: number, sagaId: number, orderIndex?: number): Promise<Episode> {
+  const body = orderIndex === undefined ? { saga_id: sagaId } : { saga_id: sagaId, order_index: orderIndex }
+  return (await req(`/api/story/episodes/${episodeId}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).json()
+}
 export async function listSegments(episodeId: number): Promise<StorySegment[]> { return (await req(`/api/story/episodes/${episodeId}/segments`)).json() }
 export async function addSegment(episodeId: number, payload: Partial<StorySegment> & { text: string }): Promise<StorySegment> {
   return (await req(`/api/story/episodes/${episodeId}/segments`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })).json()

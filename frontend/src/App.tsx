@@ -3,7 +3,7 @@ import { TranscriptReader, formatRecordedAt } from './TranscriptReader'
 import { UploadReview, type UploadDuplicate } from './UploadReview'
 import { Paginated } from './Paginated'
 import { stuckJobIds } from './lib/jobs'
-import { addSegment, approveYotoPublication, cancelJob, completeYotoDeviceAuth, createEpisode, createSaga, deleteTake, enqueueTranscription, getTranscript, getUiToken, getYotoAuthStatus, importPath, Job, listCanon, listEpisodes, listJobs, listSagas, listSegments, listSuggestions, listTakes, listWorkers, listYotoPublications, proposeCanon, publishYotoPublication, requeueJob, setCanonStatus, setSuggestionStatus, setUiToken, setYotoRefreshToken, stageYotoPublication, startYotoDeviceAuth, Take, Transcript, uploadFiles, CanonFact, Episode, Saga, StorySegment, Suggestion, Worker, YotoAuthStatus, YotoPublication } from './lib/api'
+import { addSegment, approveYotoPublication, cancelJob, completeYotoDeviceAuth, createEpisode, createSaga, deleteTake, enqueueTranscription, getTranscript, getUiToken, getYotoAuthStatus, importPath, Job, listCanon, listEpisodes, listJobs, listSagas, listSegments, listSuggestions, listTakes, listWorkers, listYotoPublications, moveEpisode, proposeCanon, publishYotoPublication, requeueJob, setCanonStatus, setSuggestionStatus, setUiToken, setYotoRefreshToken, stageYotoPublication, startYotoDeviceAuth, Take, Transcript, uploadFiles, CanonFact, Episode, Saga, StorySegment, Suggestion, Worker, YotoAuthStatus, YotoPublication } from './lib/api'
 
 function fmtDuration(seconds?: number | null) {
   if (!seconds && seconds !== 0) return '—'
@@ -23,6 +23,7 @@ export function App() {
   const [canon, setCanon] = useState<CanonFact[]>([])
   const [selectedSagaId, setSelectedSagaId] = useState<number | null>(null)
   const [selectedEpisodeId, setSelectedEpisodeId] = useState<number | null>(null)
+  const [moveTargetSagaId, setMoveTargetSagaId] = useState<number | null>(null)
   const [newSagaTitle, setNewSagaTitle] = useState('')
   const [newEpisodeTitle, setNewEpisodeTitle] = useState('')
   const [newSegmentText, setNewSegmentText] = useState('')
@@ -467,6 +468,25 @@ export function App() {
                   {episodes.map(ep => <option key={ep.id} value={ep.id}>{ep.order_index}: {ep.title}</option>)}
                 </select>
               </div>
+              {selectedEpisodeId && <div className="row" style={{ alignItems: 'center', gap: 8 }}>
+                <select value={moveTargetSagaId ?? ''} onChange={e => setMoveTargetSagaId(e.target.value ? Number(e.target.value) : null)} style={{ flex: 1 }}>
+                  <option value="">Move this story to saga...</option>
+                  {sagas.filter(s => s.id !== selectedSagaId).map(s => <option key={s.id} value={s.id}>{s.title}</option>)}
+                </select>
+                <button disabled={busy || !moveTargetSagaId} onClick={async () => {
+                  const ep = episodes.find(e => e.id === selectedEpisodeId)
+                  if (!ep || !moveTargetSagaId) return
+                  setBusy(true)
+                  try {
+                    const updated = await moveEpisode(ep.id, moveTargetSagaId)
+                    const saga = sagas.find(x => x.id === moveTargetSagaId)
+                    setStatus(`Moved "${updated.title}" to "${saga?.title ?? '?'}"`)
+                    setMoveTargetSagaId(null)
+                    await refresh(q, moveTargetSagaId, updated.id)
+                  } catch (err) { setStatus(String(err)) } finally { setBusy(false) }
+                }}>Move</button>
+              </div>}
+              <p className="mono" style={{ fontSize: 11 }}>Moving keeps segments with the story; canon facts stay in the original saga.</p>
               <div className="stack">
                 <label>Add segment {selected ? `(from selected take #${selected.id})` : ''}</label>
                 <textarea value={newSegmentText} onChange={e => setNewSegmentText(e.target.value)} placeholder="Segment text / beat..." rows={3} />

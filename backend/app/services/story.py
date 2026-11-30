@@ -42,6 +42,38 @@ def list_episodes(session: Session, saga_id: int) -> list[Episode]:
     ).all()
 
 
+def move_episode_to_saga(
+    session: Session,
+    episode_id: int,
+    target_saga_id: int,
+    order_index: Optional[int] = None,
+) -> Episode:
+    """Re-parent a story (episode) to another saga.
+
+    Segments belong to the episode and follow it. Canon facts are saga-level
+    and intentionally stay in their own saga.
+    """
+    ep = session.get(Episode, episode_id)
+    if not ep:
+        raise ValueError("Episode not found")
+    if not session.get(Saga, target_saga_id):
+        raise ValueError("Saga not found")
+    if ep.saga_id == target_saga_id and order_index is None:
+        return ep
+    if order_index is None:
+        siblings = session.exec(
+            select(Episode).where(Episode.saga_id == target_saga_id)
+        ).all()
+        order_index = max((e.order_index for e in siblings), default=-1) + 1
+    ep.saga_id = target_saga_id
+    ep.order_index = order_index
+    ep.updated_at = utcnow()
+    session.add(ep)
+    session.commit()
+    session.refresh(ep)
+    return ep
+
+
 def add_story_segment(
     session: Session,
     episode_id: int,

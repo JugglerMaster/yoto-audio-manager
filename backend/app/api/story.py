@@ -16,6 +16,7 @@ from app.services.story import (
     list_episodes,
     list_sagas,
     list_story_segments,
+    move_episode_to_saga,
     propose_canon_fact,
     serialize_canon_fact,
     set_canon_fact_status,
@@ -33,6 +34,11 @@ class EpisodeCreate(BaseModel):
     title: str = Field(min_length=1)
     order_index: int = 0
     summary: str = ""
+
+
+class EpisodeMove(BaseModel):
+    saga_id: int
+    order_index: Optional[int] = None
 
 
 class SegmentCreate(BaseModel):
@@ -73,6 +79,14 @@ def episodes(saga_id: int, session: Session = Depends(get_session), _ui: None = 
 def post_episode(saga_id: int, req: EpisodeCreate, session: Session = Depends(get_session), _ui: None = Depends(require_ui_auth)):
     try:
         return create_episode(session, saga_id, req.title, req.order_index, req.summary)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+@router.patch("/episodes/{episode_id}")
+def patch_episode(episode_id: int, req: EpisodeMove, session: Session = Depends(get_session), _ui: None = Depends(require_ui_auth)):
+    try:
+        return move_episode_to_saga(session, episode_id, req.saga_id, req.order_index)
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
 
