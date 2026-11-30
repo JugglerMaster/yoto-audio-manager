@@ -9,6 +9,8 @@ User=__USER__
 Group=__USER__
 WorkingDirectory=__PREFIX__
 Environment=PYTHONUNBUFFERED=1
+Environment=HOME=__PREFIX__
+Environment=HF_HOME=__PREFIX__/.cache/huggingface
 EnvironmentFile=/etc/yoto-helper.env
 ExecStart=__PREFIX__/.venv/bin/yoto-helper
 Restart=always

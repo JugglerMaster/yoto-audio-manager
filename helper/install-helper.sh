@@ -17,6 +17,7 @@ if ! id -u "$SERVICE_USER" >/dev/null 2>&1; then
 fi
 
 install -d -o "$SERVICE_USER" -g "$SERVICE_USER" "$PREFIX"
+install -d -o "$SERVICE_USER" -g "$SERVICE_USER" "$PREFIX/.cache/huggingface"
 python3 -m venv "$PREFIX/.venv"
 "$PREFIX/.venv/bin/pip" install --upgrade pip
 "$PREFIX/.venv/bin/pip" install -e "$SCRIPT_DIR[whisper]"
