@@ -46,12 +46,28 @@ def _ensure_job_columns() -> None:
             conn.exec_driver_sql("UPDATE job SET progress = 0 WHERE progress IS NULL")
 
 
+def _ensure_canon_fact_columns() -> None:
+    # Lightweight SQLite migration for scaffold phase; replace with Alembic migrations later.
+    wanted = {
+        "source_take_id": "INTEGER",
+        "source_segment_id": "INTEGER",
+        "rationale": "TEXT",
+    }
+    with engine.begin() as conn:
+        rows = conn.exec_driver_sql("PRAGMA table_info(canonfact)").fetchall()
+        existing = {r[1] for r in rows}
+        for col, typ in wanted.items():
+            if col not in existing:
+                conn.exec_driver_sql(f"ALTER TABLE canonfact ADD COLUMN {col} {typ}")
+
+
 def init_db() -> None:
     settings.data_dir.mkdir(parents=True, exist_ok=True)
     settings.audio_dir.mkdir(parents=True, exist_ok=True)
     SQLModel.metadata.create_all(engine)
     _ensure_take_columns()
     _ensure_job_columns()
+    _ensure_canon_fact_columns()
     with engine.begin() as conn:
         conn.exec_driver_sql(FTS_SQL)
 

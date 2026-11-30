@@ -9,7 +9,7 @@ from app.models.job import Job
 from app.models.take import Take
 from app.models.transcript import TranscriptSegment
 from app.services.jobs import enqueue_transcription, serialize_job
-from app.services.story import add_story_segment, create_episode, create_saga, list_canon_facts, list_episodes, list_sagas, list_story_segments, propose_canon_fact
+from app.services.story import add_story_segment, create_episode, create_saga, list_canon_facts, list_episodes, list_sagas, list_story_segments, propose_canon_fact, serialize_canon_fact
 from app.services.suggestions import create_suggestion, list_suggestions
 from app.services.workers import list_workers
 from app.services.yoto import auth_status as yoto_auth_status_service
@@ -169,7 +169,7 @@ def propose_canon_fact_tool(saga_id: int, title: str, fact: str, source: str = "
 @mcp.tool
 def list_canon_facts_tool(saga_id: int, status: str = "") -> list[dict]:
     with Session(engine) as session:
-        return [{"id": c.id, "saga_id": c.saga_id, "status": c.status, "title": c.title, "fact": c.fact, "source": c.source} for c in list_canon_facts(session, saga_id, status=status or None)]
+        return [serialize_canon_fact(session, c) for c in list_canon_facts(session, saga_id, status=status or None)]
 
 
 @mcp.tool

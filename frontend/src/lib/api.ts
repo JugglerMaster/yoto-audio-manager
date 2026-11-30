@@ -64,7 +64,19 @@ export type Suggestion = {
 export type Saga = { id: number; title: string; description: string; status: string }
 export type Episode = { id: number; saga_id: number; title: string; order_index: number; status: string; summary: string }
 export type StorySegment = { id: number; episode_id: number; take_id?: number | null; transcript_segment_idx?: number | null; order_index: number; text: string; source: string; notes: string }
-export type CanonFact = { id: number; saga_id: number; title: string; fact: string; status: string; source: string }
+export type CanonFact = {
+  id: number
+  saga_id: number
+  title: string
+  fact: string
+  status: string
+  source: string
+  suggestion_id?: number | null
+  source_take_id?: number | null
+  source_segment_id?: number | null
+  rationale?: string
+  history?: { id: number; action: string; old_status?: string | null; new_status?: string | null; actor: string; note: string; created_at: string }[]
+}
 
 const TOKEN_KEY = 'yoto_ui_token'
 

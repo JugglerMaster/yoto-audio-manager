@@ -2,72 +2,254 @@ from typing import Optional
 
 from sqlmodel import Session, select
 
-from app.models.story import CanonFact, Episode, Saga, StorySegment, utcnow
+from app.models.story import CanonFact, CanonFactEvent, Episode, Saga, StorySegment, utcnow
 from app.models.suggestion import Suggestion
 
 
 def create_saga(session: Session, title: str, description: str = "") -> Saga:
     s = Saga(title=title, description=description)
-    session.add(s); session.commit(); session.refresh(s); return s
+    session.add(s)
+    session.commit()
+    session.refresh(s)
+    return s
 
 
 def list_sagas(session: Session) -> list[Saga]:
     return session.exec(select(Saga).order_by(Saga.created_at.desc())).all()
 
 
-def create_episode(session: Session, saga_id: int, title: str, order_index: int = 0, summary: str = "") -> Episode:
+def create_episode(
+    session: Session,
+    saga_id: int,
+    title: str,
+    order_index: int = 0,
+    summary: str = "",
+) -> Episode:
     if not session.get(Saga, saga_id):
         raise ValueError("Saga not found")
     e = Episode(saga_id=saga_id, title=title, order_index=order_index, summary=summary)
-    session.add(e); session.commit(); session.refresh(e); return e
+    session.add(e)
+    session.commit()
+    session.refresh(e)
+    return e
 
 
 def list_episodes(session: Session, saga_id: int) -> list[Episode]:
-    return session.exec(select(Episode).where(Episode.saga_id == saga_id).order_by(Episode.order_index.asc(), Episode.id.asc())).all()
+    return session.exec(
+        select(Episode)
+        .where(Episode.saga_id == saga_id)
+        .order_by(Episode.order_index.asc(), Episode.id.asc())
+    ).all()
 
 
-def add_story_segment(session: Session, episode_id: int, text: str, take_id: Optional[int] = None, transcript_segment_idx: Optional[int] = None, order_index: int = 0, source: str = "manual", notes: str = "") -> StorySegment:
+def add_story_segment(
+    session: Session,
+    episode_id: int,
+    text: str,
+    take_id: Optional[int] = None,
+    transcript_segment_idx: Optional[int] = None,
+    order_index: int = 0,
+    source: str = "manual",
+    notes: str = "",
+) -> StorySegment:
     if not session.get(Episode, episode_id):
         raise ValueError("Episode not found")
-    seg = StorySegment(episode_id=episode_id, take_id=take_id, transcript_segment_idx=transcript_segment_idx, order_index=order_index, text=text, source=source, notes=notes)
-    session.add(seg); session.commit(); session.refresh(seg); return seg
+    seg = StorySegment(
+        episode_id=episode_id,
+        take_id=take_id,
+        transcript_segment_idx=transcript_segment_idx,
+        order_index=order_index,
+        text=text,
+        source=source,
+        notes=notes,
+    )
+    session.add(seg)
+    session.commit()
+    session.refresh(seg)
+    return seg
 
 
 def list_story_segments(session: Session, episode_id: int) -> list[StorySegment]:
-    return session.exec(select(StorySegment).where(StorySegment.episode_id == episode_id).order_by(StorySegment.order_index.asc(), StorySegment.id.asc())).all()
+    return session.exec(
+        select(StorySegment)
+        .where(StorySegment.episode_id == episode_id)
+        .order_by(StorySegment.order_index.asc(), StorySegment.id.asc())
+    ).all()
 
 
-def propose_canon_fact(session: Session, saga_id: int, title: str, fact: str, source: str = "mcp", suggestion_id: Optional[int] = None) -> CanonFact:
+def _record_event(
+    session: Session,
+    fact_id: int,
+    action: str,
+    *,
+    old_status: Optional[str] = None,
+    new_status: Optional[str] = None,
+    actor: str = "human",
+    note: str = "",
+) -> CanonFactEvent:
+    event = CanonFactEvent(
+        fact_id=fact_id,
+        action=action,
+        old_status=old_status,
+        new_status=new_status,
+        actor=actor,
+        note=note,
+    )
+    session.add(event)
+    session.commit()
+    session.refresh(event)
+    return event
+
+
+def propose_canon_fact(
+    session: Session,
+    saga_id: int,
+    title: str,
+    fact: str,
+    source: str = "mcp",
+    suggestion_id: Optional[int] = None,
+    source_take_id: Optional[int] = None,
+    source_segment_id: Optional[int] = None,
+    rationale: str = "",
+    actor: str = "human",
+) -> CanonFact:
     if not session.get(Saga, saga_id):
         raise ValueError("Saga not found")
-    c = CanonFact(saga_id=saga_id, title=title, fact=fact, source=source, suggestion_id=suggestion_id, status="proposed")
-    session.add(c); session.commit(); session.refresh(c); return c
+    c = CanonFact(
+        saga_id=saga_id,
+        title=title,
+        fact=fact,
+        source=source,
+        suggestion_id=suggestion_id,
+        source_take_id=source_take_id,
+        source_segment_id=source_segment_id,
+        rationale=rationale,
+        status="proposed",
+    )
+    session.add(c)
+    session.commit()
+    session.refresh(c)
+    _record_event(
+        session,
+        c.id,
+        "proposed",
+        new_status="proposed",
+        actor=actor,
+        note=rationale,
+    )
+    return c
 
 
-def list_canon_facts(session: Session, saga_id: int, status: Optional[str] = None) -> list[CanonFact]:
+def list_canon_facts(
+    session: Session,
+    saga_id: int,
+    status: Optional[str] = None,
+) -> list[CanonFact]:
     stmt = select(CanonFact).where(CanonFact.saga_id == saga_id).order_by(CanonFact.created_at.desc())
     if status:
         stmt = stmt.where(CanonFact.status == status)
     return session.exec(stmt).all()
 
 
-def set_canon_fact_status(session: Session, fact_id: int, status: str) -> CanonFact:
+def list_canon_fact_events(session: Session, fact_id: int) -> list[CanonFactEvent]:
+    return session.exec(
+        select(CanonFactEvent)
+        .where(CanonFactEvent.fact_id == fact_id)
+        .order_by(CanonFactEvent.created_at.asc(), CanonFactEvent.id.asc())
+    ).all()
+
+
+def serialize_canon_fact(session: Session, fact: CanonFact) -> dict:
+    return {
+        "id": fact.id,
+        "saga_id": fact.saga_id,
+        "title": fact.title,
+        "fact": fact.fact,
+        "status": fact.status,
+        "source": fact.source,
+        "suggestion_id": fact.suggestion_id,
+        "source_take_id": fact.source_take_id,
+        "source_segment_id": fact.source_segment_id,
+        "rationale": fact.rationale,
+        "created_at": fact.created_at.isoformat() if fact.created_at else None,
+        "updated_at": fact.updated_at.isoformat() if fact.updated_at else None,
+        "history": [
+            {
+                "id": e.id,
+                "action": e.action,
+                "old_status": e.old_status,
+                "new_status": e.new_status,
+                "actor": e.actor,
+                "note": e.note,
+                "created_at": e.created_at.isoformat() if e.created_at else None,
+            }
+            for e in list_canon_fact_events(session, fact.id)
+        ],
+    }
+
+
+def set_canon_fact_status(
+    session: Session,
+    fact_id: int,
+    status: str,
+    actor: str = "human",
+    note: str = "",
+) -> CanonFact:
     c = session.get(CanonFact, fact_id)
     if not c:
         raise ValueError("Canon fact not found")
+    old_status = c.status
     c.status = status
     c.updated_at = utcnow()
-    session.add(c); session.commit(); session.refresh(c); return c
+    session.add(c)
+    session.commit()
+    _record_event(
+        session,
+        fact_id,
+        "status_changed",
+        old_status=old_status,
+        new_status=status,
+        actor=actor,
+        note=note,
+    )
+    session.refresh(c)
+    return c
 
 
-def accept_suggestion_as_canon(session: Session, suggestion_id: int, saga_id: int) -> CanonFact:
+def accept_suggestion_as_canon(
+    session: Session,
+    suggestion_id: int,
+    saga_id: int,
+    actor: str = "human",
+) -> CanonFact:
     s = session.get(Suggestion, suggestion_id)
     if not s:
         raise ValueError("Suggestion not found")
-    fact = propose_canon_fact(session, saga_id=saga_id, title=s.title, fact=s.body, source=s.source, suggestion_id=s.id)
+    fact = propose_canon_fact(
+        session,
+        saga_id=saga_id,
+        title=s.title,
+        fact=s.body,
+        source=s.source,
+        suggestion_id=s.id,
+        actor=actor,
+    )
+    old_status = fact.status
     fact.status = "accepted"
     fact.updated_at = utcnow()
     s.status = "applied"
     s.updated_at = utcnow()
-    session.add(fact); session.add(s); session.commit(); session.refresh(fact)
+    session.add(fact)
+    session.add(s)
+    session.commit()
+    _record_event(
+        session,
+        fact.id,
+        "accepted_from_suggestion",
+        old_status=old_status,
+        new_status="accepted",
+        actor=actor,
+        note=f"suggestion #{suggestion_id}",
+    )
+    session.refresh(fact)
     return fact

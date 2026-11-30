@@ -298,7 +298,12 @@ export function App() {
               <table>
                 <thead><tr><th>Fact</th><th>Status</th><th>Actions</th></tr></thead>
                 <tbody>
-                  {canon.map(c => <tr key={c.id}><td><div>{c.title}</div><div className="mono">{c.fact}</div></td><td><span className={`badge ${c.status}`}>{c.status}</span></td><td className="row"><button disabled={busy} onClick={async () => { setBusy(true); try { await setCanonStatus(c.id, 'accepted'); await refresh() } finally { setBusy(false) } }}>Accept</button><button disabled={busy} onClick={async () => { setBusy(true); try { await setCanonStatus(c.id, 'rejected'); await refresh() } finally { setBusy(false) } }}>Reject</button></td></tr>)}
+                  {canon.map(c => <tr key={c.id}><td>
+                  <div>{c.title}</div><div className="mono">{c.fact}</div>
+                  {c.rationale && <div className="mono">why: {c.rationale}</div>}
+                  {(c.source_take_id || c.source_segment_id || c.suggestion_id) && <div className="mono">src: take={c.source_take_id ?? '—'} seg={c.source_segment_id ?? '—'} sug={c.suggestion_id ?? '—'}</div>}
+                  {c.history && c.history.length > 0 && <details className="mono"><summary>history ({c.history.length})</summary><pre>{c.history.map(h => `${h.created_at} ${h.action} ${h.old_status || ''}→${h.new_status || ''} [${h.actor}] ${h.note || ''}`).join('\n')}</pre></details>}
+                </td><td><span className={`badge ${c.status}`}>{c.status}</span></td><td className="row"><button disabled={busy} onClick={async () => { setBusy(true); try { await setCanonStatus(c.id, 'accepted'); await refresh() } finally { setBusy(false) } }}>Accept</button><button disabled={busy} onClick={async () => { setBusy(true); try { await setCanonStatus(c.id, 'rejected'); await refresh() } finally { setBusy(false) } }}>Reject</button></td></tr>)}
                   {canon.length === 0 && <tr><td colSpan={3} className="empty">No canon facts.</td></tr>}
                 </tbody>
               </table>

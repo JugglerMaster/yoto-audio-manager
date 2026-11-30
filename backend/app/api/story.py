@@ -11,11 +11,13 @@ from app.services.story import (
     add_story_segment,
     create_episode,
     create_saga,
+    list_canon_fact_events,
     list_canon_facts,
     list_episodes,
     list_sagas,
     list_story_segments,
     propose_canon_fact,
+    serialize_canon_fact,
     set_canon_fact_status,
 )
 
@@ -46,6 +48,10 @@ class CanonFactCreate(BaseModel):
     title: str = Field(min_length=1)
     fact: str = Field(min_length=1)
     source: str = "manual"
+    source_take_id: Optional[int] = None
+    source_segment_id: Optional[int] = None
+    rationale: str = ""
+    actor: str = "human"
 
 
 @router.get("/sagas")
@@ -86,21 +92,37 @@ def post_segment(episode_id: int, req: SegmentCreate, session: Session = Depends
 
 @router.get("/sagas/{saga_id}/canon")
 def canon(saga_id: int, status: Optional[str] = Query(default=None), session: Session = Depends(get_session), _ui: None = Depends(require_ui_auth)):
-    return list_canon_facts(session, saga_id, status=status)
+    return [serialize_canon_fact(session, c) for c in list_canon_facts(session, saga_id, status=status)]
 
 
 @router.post("/sagas/{saga_id}/canon")
 def post_canon(saga_id: int, req: CanonFactCreate, session: Session = Depends(get_session), _ui: None = Depends(require_ui_auth)):
     try:
-        return propose_canon_fact(session, saga_id, req.title, req.fact, source=req.source)
+        fact = propose_canon_fact(
+            session,
+            saga_id,
+            req.title,
+            req.fact,
+            source=req.source,
+            source_take_id=req.source_take_id,
+            source_segment_id=req.source_segment_id,
+            rationale=req.rationale,
+            actor=req.actor,
+        )
+        return serialize_canon_fact(session, fact)
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
 
 
+@router.get("/canon/{fact_id}/history")
+def canon_history(fact_id: int, session: Session = Depends(get_session), _ui: None = Depends(require_ui_auth)):
+    return list_canon_fact_events(session, fact_id)
+
+
 @router.post("/canon/{fact_id}/status")
-def canon_status(fact_id: int, status: str, session: Session = Depends(get_session), _ui: None = Depends(require_ui_auth)):
+def canon_status(fact_id: int, status: str, note: str = "", session: Session = Depends(get_session), _ui: None = Depends(require_ui_auth)):
     try:
-        return set_canon_fact_status(session, fact_id, status)
+        return serialize_canon_fact(session, set_canon_fact_status(session, fact_id, status, note=note))
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
 
@@ -108,6 +130,6 @@ def canon_status(fact_id: int, status: str, session: Session = Depends(get_sessi
 @router.post("/sagas/{saga_id}/canon/from-suggestion/{suggestion_id}")
 def canon_from_suggestion(saga_id: int, suggestion_id: int, session: Session = Depends(get_session), _ui: None = Depends(require_ui_auth)):
     try:
-        return accept_suggestion_as_canon(session, suggestion_id, saga_id)
+        return serialize_canon_fact(session, accept_suggestion_as_canon(session, suggestion_id, saga_id))
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))

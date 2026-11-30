@@ -49,5 +49,19 @@ class CanonFact(SQLModel, table=True):
     status: str = Field(default="proposed", index=True)  # proposed|accepted|rejected
     source: str = Field(default="manual")  # manual|mcp|ai
     suggestion_id: Optional[int] = Field(default=None, foreign_key="suggestion.id")
+    source_take_id: Optional[int] = Field(default=None, index=True, foreign_key="take.id")
+    source_segment_id: Optional[int] = Field(default=None, index=True, foreign_key="storysegment.id")
+    rationale: str = ""
     created_at: datetime = Field(default_factory=utcnow)
     updated_at: datetime = Field(default_factory=utcnow)
+
+
+class CanonFactEvent(SQLModel, table=True):
+    id: Optional[int] = Field(default=None, primary_key=True)
+    fact_id: int = Field(index=True, foreign_key="canonfact.id")
+    action: str = Field(index=True)  # proposed|status_changed|accepted_from_suggestion
+    old_status: Optional[str] = None
+    new_status: Optional[str] = None
+    actor: str = Field(default="human")
+    note: str = ""
+    created_at: datetime = Field(default_factory=utcnow)
