@@ -36,3 +36,45 @@ def test_import_file_dedupes_by_sha(tmp_path: Path, monkeypatch):
     assert take2.duplicate_of == take1.id
     assert take1.sha256 == take2.sha256
     assert take1.source_path == take2.source_path
+
+
+def test_probe_creation_time_from_ffprobe_output(monkeypatch, tmp_path: Path):
+    import subprocess
+    from app.services import importer
+
+    monkeypatch.setattr(
+        subprocess, "check_output",
+        lambda *a, **k: "TAG:creation_time=2025-08-02T01:19:07.000000Z\n",
+    )
+    dt = importer.probe_creation_time(tmp_path / "whatever.m4a")
+    assert dt is not None
+    assert (dt.year, dt.month, dt.day, dt.hour) == (2025, 8, 2, 1)
+
+
+def test_parse_recorded_at_prefers_embedded_date(monkeypatch, tmp_path: Path):
+    import subprocess
+    from datetime import datetime, timezone
+    from app.services import importer
+
+    monkeypatch.setattr(
+        subprocess, "check_output",
+        lambda *a, **k: "TAG:creation_time=2025-08-02T01:19:07.000000Z\n",
+    )
+    # A filename that would decode to a different date must lose to the embedded tag
+    p = tmp_path / "2025-03-14 19.42.10.m4a"
+    p.write_bytes(b"fake")
+    dt = parse_recorded_at(p)
+    assert dt is not None
+    assert (dt.year, dt.month, dt.day) == (2025, 8, 2)
+
+
+def test_parse_recorded_at_falls_back_when_file_has_no_tag(monkeypatch, tmp_path: Path):
+    import subprocess
+    from app.services import importer
+
+    monkeypatch.setattr(subprocess, "check_output", lambda *a, **k: "")
+    p = tmp_path / "2025-03-14 19.42.10.m4a"
+    p.write_bytes(b"fake")
+    dt = parse_recorded_at(p)
+    assert dt is not None
+    assert (dt.year, dt.month, dt.day) == (2025, 3, 14)

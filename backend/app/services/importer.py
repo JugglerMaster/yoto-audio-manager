@@ -1,6 +1,7 @@
 import hashlib
 import re
 import shutil
+import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
@@ -38,7 +39,36 @@ def sha256_file(path: Path) -> str:
     return h.digest().hex()
 
 
+def probe_creation_time(path: Path) -> Optional[datetime]:
+    """Read the file's embedded creation/recording time via ffprobe.
+
+    iPhone Voice Memo exports carry a creation_time tag; this is the true
+    original recording date and is authoritative for takes imported from the
+    UI (whose original filename is lost by the time the temp file is probed).
+    """
+    try:
+        out = subprocess.check_output(
+            ["ffprobe", "-v", "error", "-show_format", str(path)],
+            text=True,
+            stderr=subprocess.DEVNULL,
+        )
+        m = re.search(r"TAG:creation_time=(\S+)", out)
+        if not m:
+            return None
+        raw = m.group(1).rstrip("Z").split(".")[0]
+        # "2025-08-02T01:19:07" -> UTC
+        dt = datetime.strptime(raw, "%Y-%m-%dT%H:%M:%S")
+        return dt.replace(tzinfo=timezone.utc)
+    except Exception:
+        return None
+
+
 def parse_recorded_at(path: Path) -> Optional[datetime]:
+    # 1) embedded recording date from the file itself (authoritative)
+    embedded = probe_creation_time(path)
+    if embedded is not None:
+        return embedded
+    # 2) iPhone Voice Memo filename exports
     m = VOICE_MEMO_RE.search(path.stem)
     if m:
         raw = m.group("dt").replace(".", ":")
@@ -46,6 +76,7 @@ def parse_recorded_at(path: Path) -> Optional[datetime]:
             return datetime.strptime(raw, "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
         except ValueError:
             pass
+    # 3) mtime fallback (last resort)
     try:
         return datetime.fromtimestamp(path.stat().st_mtime, tz=timezone.utc)
     except OSError:
