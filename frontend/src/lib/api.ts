@@ -48,8 +48,25 @@ export type Worker = {
   last_job_id?: number | null
 }
 
+const TOKEN_KEY = 'yoto_ui_token'
+
+export function getUiToken(): string {
+  return localStorage.getItem(TOKEN_KEY) || ''
+}
+
+export function setUiToken(token: string) {
+  if (token) localStorage.setItem(TOKEN_KEY, token)
+  else localStorage.removeItem(TOKEN_KEY)
+}
+
 async function req(url: string, init?: RequestInit) {
-  const res = await fetch(url, init)
+  const headers = new Headers(init?.headers || {})
+  const token = getUiToken()
+  if (token) headers.set('X-UI-Token', token)
+  const res = await fetch(url, { ...init, headers })
+  if (res.status === 401) {
+    throw new Error('AUTH_REQUIRED')
+  }
   if (!res.ok) throw new Error(await res.text())
   return res
 }

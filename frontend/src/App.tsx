@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useState } from 'react'
-import { cancelJob, enqueueTranscription, getTranscript, importPath, Job, listJobs, listTakes, listWorkers, requeueJob, Take, Transcript, uploadFiles, Worker } from './lib/api'
+import { cancelJob, enqueueTranscription, getTranscript, getUiToken, importPath, Job, listJobs, listTakes, listWorkers, requeueJob, setUiToken, Take, Transcript, uploadFiles, Worker } from './lib/api'
 
 function fmtDuration(seconds?: number | null) {
   if (!seconds && seconds !== 0) return '—'
@@ -18,14 +18,21 @@ export function App() {
   const [path, setPath] = useState('')
   const [status, setStatus] = useState('')
   const [busy, setBusy] = useState(false)
+  const [needsAuth, setNeedsAuth] = useState(false)
+  const [tokenInput, setTokenInput] = useState(getUiToken())
 
   async function refresh(query = q) {
-    const [t, j, w] = await Promise.all([listTakes(query), listJobs().catch(() => []), listWorkers().catch(() => [])])
-    setTakes(t); setJobs(j); setWorkers(w)
-    if (selected) {
-      const next = t.find(x => x.id === selected.id) || null
-      setSelected(next)
-      if (next) setTranscript(await getTranscript(next.id).catch(() => null))
+    try {
+      const [t, j, w] = await Promise.all([listTakes(query), listJobs(), listWorkers()])
+      setTakes(t); setJobs(j); setWorkers(w); setNeedsAuth(false)
+      if (selected) {
+        const next = t.find(x => x.id === selected.id) || null
+        setSelected(next)
+        if (next) setTranscript(await getTranscript(next.id).catch(() => null))
+      }
+    } catch (e: any) {
+      if (String(e?.message) === 'AUTH_REQUIRED') { setNeedsAuth(true); return }
+      throw e
     }
   }
 
@@ -80,10 +87,29 @@ export function App() {
     setTranscript(await getTranscript(take.id).catch(() => null))
   }
 
+  async function onSaveToken(e: FormEvent) {
+    e.preventDefault()
+    setUiToken(tokenInput.trim())
+    setStatus('')
+    await refresh().catch(err => setStatus(String(err)))
+  }
+
+  if (needsAuth) {
+    return <main className="app"><section className="panel stack" style={{maxWidth:520, margin:'60px auto'}}>
+      <h1>Yoto Audio Manager</h1>
+      <p>UI password required.</p>
+      <form onSubmit={onSaveToken} className="stack">
+        <input type="password" value={tokenInput} onChange={e => setTokenInput(e.target.value)} placeholder="UI password / token" />
+        <button type="submit">Sign in</button>
+      </form>
+      {status && <p className="status">{status}</p>}
+    </section></main>
+  }
+
   return (
     <main className="app">
       <header>
-        <h1>Yoto Audio Manager</h1>
+        <div className="row between"><h1>Yoto Audio Manager</h1><button type="button" onClick={() => { setUiToken(''); setTokenInput(''); setNeedsAuth(true) }}>Sign out</button></div>
         <p>LAN library scaffold. Local NAS compute/transcription is <strong>disabled by default</strong>.</p>
       </header>
 
