@@ -56,10 +56,17 @@ def probe_duration(path: Path) -> Optional[float]:
     return _probe_duration_mutagen(path)
 
 
-def import_file(session: Session, source: Path, *, copy: bool = True) -> tuple[Take, bool]:
+def import_file(
+    session: Session,
+    source: Path,
+    *,
+    copy: bool = True,
+    original_filename: Optional[str] = None,
+) -> tuple[Take, bool]:
     source = source.resolve()
     if not source.is_file() or source.suffix.lower() not in SUPPORTED_EXTS:
         raise ValueError(f"Unsupported file: {source}")
+    display_name = Path(original_filename or source.name).name
 
     digest = sha256_file(source)
     existing = session.exec(select(Take).where(Take.sha256 == digest)).first()
@@ -81,8 +88,8 @@ def import_file(session: Session, source: Path, *, copy: bool = True) -> tuple[T
         duplicate_of = None
 
     take = Take(
-        title=source.stem,
-        original_filename=source.name,
+        title=Path(display_name).stem,
+        original_filename=display_name,
         source_path=stored_path,
         sha256=digest,
         duplicate_of=duplicate_of,

@@ -82,7 +82,7 @@ async def upload_takes(files: list[UploadFile] = File(...), session: Session = D
         tmp = tmp_dir / f"{uuid.uuid4().hex}{Path(filename).suffix}"
         try:
             tmp.write_bytes(await file.read())
-            take, created = import_file(session, tmp, copy=True)
+            take, created = import_file(session, tmp, copy=True, original_filename=filename)
             # Snapshot immediately: later commits expire ORM attributes, and
             # returning expired SQLModel objects serializes null IDs.
             results.append({"take": take.model_dump(), "created": created, "filename": filename, "error": None})

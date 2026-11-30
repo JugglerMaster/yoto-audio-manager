@@ -36,6 +36,9 @@ def test_upload_keeps_distinct_files_and_only_dedupes_identical_bytes(tmp_path: 
             assert body["duplicate_count"] == 0, body
             assert body["error_count"] == 0, body
             assert all(isinstance(r["take"]["id"], int) for r in body["results"]), body
+            assert [r["take"]["original_filename"] for r in body["results"]] == [
+                "alpha.m4a", "beta.m4a", "gamma.m4a"
+            ]
 
             duplicate = client.post("/api/takes/upload", files=[
                 ("files", ("alpha-copy.m4a", b"unique-alpha", "audio/mp4")),
@@ -52,6 +55,9 @@ def test_upload_keeps_distinct_files_and_only_dedupes_identical_bytes(tmp_path: 
             assert same_body["imported_count"] == 3, same_body
             assert same_body["duplicate_count"] == 1, same_body
             assert same_body["error_count"] == 0, same_body
+            assert [r["take"]["original_filename"] for r in same_body["results"]] == [
+                "clip.m4a", "clip.m4a", "clip.m4a"
+            ]
 
             duplicate_id = same_body["results"][2]["take"]["id"]
             deleted = client.delete(f"/api/takes/{duplicate_id}")
