@@ -51,7 +51,7 @@ export function App() {
   const [signingIn, setSigningIn] = useState(false)
   const [tokenInput, setTokenInput] = useState(getUiToken())
 
-  async function refresh(query = q, sagaId: number | null | undefined = undefined, episodeId: number | null | undefined = undefined): Promise<boolean> {
+  async function refresh(query = q, sagaId: number | null | undefined = undefined, episodeId: number | null | undefined = undefined, keepSelection = false): Promise<boolean> {
     const gen = ++refreshGenRef.current
     try {
       const [t, j, w, sg, sagaList, yAuth, yPubs] = await Promise.all([
@@ -82,6 +82,15 @@ export function App() {
         } finally { autoRequeueBusyRef.current = false }
       }
 
+      if (keepSelection) {
+        // Silent refresh: keep the user's explicitly committed selection; touch only home data.
+        if (selectedSagaId) {
+          const [eps, cf] = await Promise.all([listEpisodes(selectedSagaId).catch(() => []), listCanon(selectedSagaId).catch(() => [])])
+          setEpisodes(eps); setCanon(cf)
+        }
+        if (selected) setSelected(t.find(x => x.id === selected.id) || null)
+        return true
+      }
       const activeSagaId = sagaId ?? (sagaList[0]?.id ?? null)
       setSelectedSagaId(activeSagaId)
       if (activeSagaId) {
@@ -104,13 +113,15 @@ export function App() {
     }
   }
 
+  const qRef = useRef(q); qRef.current = q
+
   const refreshCurrent = () => refresh(q, selectedSagaId, selectedEpisodeId)
 
   useEffect(() => { refresh('').catch(e => setStatus(String(e))) }, [])
   useEffect(() => {
-    const id = setInterval(() => { refresh(q, selectedSagaId, selectedEpisodeId).catch(() => {}) }, 5000)
+    const id = setInterval(() => { refresh(qRef.current, undefined, undefined, true).catch(() => {}) }, 5000)
     return () => clearInterval(id)
-  }, [q, selected?.id, selectedSagaId, selectedEpisodeId])
+  }, [])
 
   async function onSearch(e: FormEvent) {
     e.preventDefault()
