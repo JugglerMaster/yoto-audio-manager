@@ -40,58 +40,60 @@ export type Transcript = {
   segments: { idx: number; start?: number | null; end?: number | null; text: string }[]
 }
 
+export type Worker = {
+  id: string
+  status: string
+  capabilities: any
+  last_seen_at?: string | null
+  last_job_id?: number | null
+}
+
+async function req(url: string, init?: RequestInit) {
+  const res = await fetch(url, init)
+  if (!res.ok) throw new Error(await res.text())
+  return res
+}
+
 export async function listTakes(q = ''): Promise<Take[]> {
   const params = new URLSearchParams()
   if (q) params.set('q', q)
-  const res = await fetch(`/api/takes?${params.toString()}`)
-  if (!res.ok) throw new Error(`Failed to load takes: ${res.status}`)
-  return res.json()
+  return (await req(`/api/takes?${params.toString()}`)).json()
 }
 
 export async function importPath(path: string): Promise<any> {
   const params = new URLSearchParams({ path, recursive: 'true', copy: 'true' })
-  const res = await fetch(`/api/takes/import-path?${params.toString()}`, { method: 'POST' })
-  if (!res.ok) throw new Error(await res.text())
-  return res.json()
+  return (await req(`/api/takes/import-path?${params.toString()}`, { method: 'POST' })).json()
 }
 
 export async function uploadFile(file: File): Promise<any> {
   const fd = new FormData()
   fd.append('file', file)
-  const res = await fetch('/api/takes/upload', { method: 'POST', body: fd })
-  if (!res.ok) throw new Error(await res.text())
-  return res.json()
+  return (await req('/api/takes/upload', { method: 'POST', body: fd })).json()
 }
 
 export async function listJobs(): Promise<Job[]> {
-  const res = await fetch('/api/jobs?limit=50')
-  if (!res.ok) throw new Error(`Failed to load jobs: ${res.status}`)
-  return res.json()
+  return (await req('/api/jobs?limit=50')).json()
 }
 
-export async function requeueJob(jobId: number): Promise<Job> {
-  const res = await fetch(`/api/jobs/${jobId}/requeue`, { method: 'POST' })
-  if (!res.ok) throw new Error(await res.text())
-  return res.json()
-}
-
-export async function cancelJob(jobId: number): Promise<Job> {
-  const res = await fetch(`/api/jobs/${jobId}/cancel`, { method: 'POST' })
-  if (!res.ok) throw new Error(await res.text())
-  return res.json()
+export async function listWorkers(): Promise<Worker[]> {
+  return (await req('/api/workers')).json()
 }
 
 export async function enqueueTranscription(takeIds: number[]): Promise<any> {
-  const res = await fetch('/api/jobs/transcribe', {
+  return (await req('/api/jobs/transcribe', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ take_ids: takeIds, profile: 'draft-int8-cpu' }),
-  })
-  if (!res.ok) throw new Error(await res.text())
-  return res.json()
+  })).json()
 }
 
 export async function getTranscript(takeId: number): Promise<Transcript> {
-  const res = await fetch(`/api/takes/${takeId}/transcript`)
-  if (!res.ok) throw new Error(await res.text())
-  return res.json()
+  return (await req(`/api/takes/${takeId}/transcript`)).json()
+}
+
+export async function requeueJob(jobId: number): Promise<Job> {
+  return (await req(`/api/jobs/${jobId}/requeue`, { method: 'POST' })).json()
+}
+
+export async function cancelJob(jobId: number): Promise<Job> {
+  return (await req(`/api/jobs/${jobId}/cancel`, { method: 'POST' })).json()
 }

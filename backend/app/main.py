@@ -9,6 +9,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app.api.jobs import router as jobs_router
 from app.api.takes import router as takes_router
+from app.api.workers import router as workers_router
 from app.config import settings
 from app.db import init_db
 
@@ -29,6 +30,7 @@ app.add_middleware(
 )
 app.include_router(takes_router)
 app.include_router(jobs_router)
+app.include_router(workers_router)
 
 
 @app.get("/api/health")

@@ -8,6 +8,7 @@ from sqlmodel import Session, select
 from app.models.job import Job, utcnow
 from app.models.take import Take
 from app.services.transcripts import apply_transcript_result
+from app.services.workers import register_worker
 
 
 def _dumps(value: Any) -> str:
@@ -85,8 +86,9 @@ def requeue_expired_leases(session: Session) -> int:
     return count
 
 
-def claim_job(session: Session, worker_id: str, job_types: list[str], lease_seconds: int = 300) -> Optional[dict]:
+def claim_job(session: Session, worker_id: str, job_types: list[str], lease_seconds: int = 300, capabilities: Optional[dict] = None) -> Optional[dict]:
     requeue_expired_leases(session)
+    register_worker(session, worker_id, capabilities=capabilities)
     now = utcnow()
     stmt = (
         select(Job)
@@ -118,6 +120,7 @@ def claim_job(session: Session, worker_id: str, job_types: list[str], lease_seco
             take.transcript_status = "running"
             take.transcript_error = None
             session.add(take)
+    register_worker(session, worker_id, capabilities=capabilities, job_id=job.id, commit=False)
     session.add(job)
     session.commit()
     session.refresh(job)
@@ -133,6 +136,8 @@ def heartbeat_job(session: Session, job_id: int, lease_token: str, lease_seconds
     job.heartbeat_at = now
     job.lease_expires_at = now + timedelta(seconds=lease_seconds)
     job.updated_at = now
+    if job.worker_id:
+        register_worker(session, job.worker_id, job_id=job.id, commit=False)
     session.add(job)
     session.commit()
     session.refresh(job)

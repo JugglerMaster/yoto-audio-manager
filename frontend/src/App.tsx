@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useState } from 'react'
-import { cancelJob, enqueueTranscription, getTranscript, importPath, Job, listJobs, listTakes, requeueJob, Take, Transcript, uploadFile } from './lib/api'
+import { cancelJob, enqueueTranscription, getTranscript, importPath, Job, listJobs, listTakes, listWorkers, requeueJob, Take, Transcript, uploadFile, Worker } from './lib/api'
 
 function fmtDuration(seconds?: number | null) {
   if (!seconds && seconds !== 0) return '—'
@@ -11,6 +11,7 @@ function fmtDuration(seconds?: number | null) {
 export function App() {
   const [takes, setTakes] = useState<Take[]>([])
   const [jobs, setJobs] = useState<Job[]>([])
+  const [workers, setWorkers] = useState<Worker[]>([])
   const [selected, setSelected] = useState<Take | null>(null)
   const [transcript, setTranscript] = useState<Transcript | null>(null)
   const [q, setQ] = useState('')
@@ -19,8 +20,8 @@ export function App() {
   const [busy, setBusy] = useState(false)
 
   async function refresh(query = q) {
-    const [t, j] = await Promise.all([listTakes(query), listJobs().catch(() => [])])
-    setTakes(t); setJobs(j)
+    const [t, j, w] = await Promise.all([listTakes(query), listJobs().catch(() => []), listWorkers().catch(() => [])])
+    setTakes(t); setJobs(j); setWorkers(w)
     if (selected) {
       const next = t.find(x => x.id === selected.id) || null
       setSelected(next)
@@ -136,6 +137,15 @@ export function App() {
             {transcript?.error && <p className="error">{transcript.error}</p>}
             <pre className="transcript">{transcript?.text || 'No transcript yet. Queue a job and run a helper.'}</pre>
           </div>}
+          <h3>Workers</h3>
+          <table>
+            <thead><tr><th>ID</th><th>Status</th><th>Last seen</th><th>Model</th></tr></thead>
+            <tbody>
+              {workers.map(w => <tr key={w.id}><td className="mono">{w.id}</td><td><span className={`badge ${w.status}`}>{w.status}</span></td><td className="mono">{w.last_seen_at ? new Date(w.last_seen_at).toLocaleTimeString() : '—'}</td><td className="mono">{w.capabilities?.model || '—'}</td></tr>)}
+              {workers.length === 0 && <tr><td colSpan={4} className="empty">No workers seen.</td></tr>}
+            </tbody>
+          </table>
+
           <h3>Recent jobs</h3>
           <table>
             <thead><tr><th>ID</th><th>Take</th><th>Status</th><th>Worker</th><th>Actions</th></tr></thead>

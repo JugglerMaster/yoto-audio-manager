@@ -65,7 +65,12 @@ class HelperWorker:
         self.client = httpx.Client(base_url=self.nas_url, headers=headers, timeout=120.0)
 
     def claim(self) -> Optional[dict]:
-        r = self.client.post("/api/jobs/claim", json={"worker_id": self.worker_id, "job_types": ["transcribe"], "lease_seconds": 300})
+        r = self.client.post("/api/jobs/claim", json={
+            "worker_id": self.worker_id,
+            "job_types": ["transcribe"],
+            "lease_seconds": 300,
+            "capabilities": self.capabilities(),
+        })
         r.raise_for_status()
         return r.json().get("job")
 

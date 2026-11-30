@@ -75,10 +75,7 @@ def enqueue_transcriptions(req: EnqueueTranscriptionRequest, session: Session = 
 
 @router.post("/claim")
 def claim(req: ClaimRequest, session: Session = Depends(get_session), _: None = Depends(require_helper_auth)):
-    job = claim_job(session, worker_id=req.worker_id, job_types=req.job_types, lease_seconds=req.lease_seconds)
-    if job and req.capabilities:
-        # Best-effort: stash capabilities in job result metadata for now; proper worker registry is next.
-        pass
+    job = claim_job(session, worker_id=req.worker_id, job_types=req.job_types, lease_seconds=req.lease_seconds, capabilities=req.capabilities)
     return {"job": job}
 
 
