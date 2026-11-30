@@ -37,6 +37,7 @@ export function App() {
   const [path, setPath] = useState('')
   const [status, setStatus] = useState('')
   const [busy, setBusy] = useState(false)
+  const [activeTab, setActiveTab] = useState<'home' | 'story' | 'yoto'>('home')
   const [needsAuth, setNeedsAuth] = useState(false)
   const [signingIn, setSigningIn] = useState(false)
   const [tokenInput, setTokenInput] = useState(getUiToken())
@@ -168,6 +169,14 @@ export function App() {
         <p>LAN library scaffold. Local NAS compute/transcription is <strong>disabled by default</strong>.</p>
       </header>
 
+      <nav className="tabs" role="tablist" aria-label="Main sections">
+        <button type="button" role="tab" aria-selected={activeTab === 'home'} onClick={() => setActiveTab('home')}>Home</button>
+        <button type="button" role="tab" aria-selected={activeTab === 'story'} onClick={() => setActiveTab('story')}>Story / Canon</button>
+        <button type="button" role="tab" aria-selected={activeTab === 'yoto'} onClick={() => setActiveTab('yoto')}>Yoto</button>
+      </nav>
+      {status && <p className="status" role="status">{status}</p>}
+
+      {activeTab === 'home' && <>
       <section className="panel grid">
         <form onSubmit={onImport} className="stack">
           <label>Import local folder/file path (NAS-visible path)</label>
@@ -188,12 +197,11 @@ export function App() {
           <button type="submit">Search</button>
           <button type="button" onClick={() => { setQ(''); refresh('') }}>Clear</button>
         </form>
-        {status && <p className="status">{status}</p>}
       </section>
 
       <section className="panel grid-2">
         <div>
-          <div className="row between"><h2>Library</h2><span>{takes.length} items</span></div>
+          <div className="row between"><h2>Library</h2><span className="mono">{takes.length} items · click a take to open the transcript reader</span></div>
           <table>
             <thead><tr><th>Title</th><th>Duration</th><th>Transcript</th><th>Actions</th></tr></thead>
             <tbody>
@@ -273,7 +281,9 @@ export function App() {
           </table>
         </div>
       </section>
+      </>}
 
+      {activeTab === 'story' && <>
       <section className="panel">
         <div className="row between"><h2>Story / Canon (staged)</h2><span className="mono">Agents propose; humans review</span></div>
         <div className="grid-2">
@@ -335,7 +345,9 @@ export function App() {
           </div>
         </div>
       </section>
+      </>}
 
+      {activeTab === 'yoto' && <>
       <section className="panel">
         <div className="row between"><h2>Yoto MYO publishing (human approval required)</h2><span className="mono">MCP stages only; UI publishes</span></div>
         <div className="grid-2">
@@ -395,6 +407,7 @@ export function App() {
           </div>
         </div>
       </section>
+      </>}
     </main>
   )
 }

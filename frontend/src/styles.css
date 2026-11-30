@@ -46,3 +46,8 @@ details.mono pre { white-space: pre-wrap; margin: 6px 0 0; }
 .segment-list { list-style: none; margin: 0; padding: 8px 12px; }
 .segment-list li { display: grid; grid-template-columns: 80px 1fr; gap: 12px; padding: 6px 0; border-bottom: 1px solid #e5e7eb; line-height: 1.5; }
 .segment-time { white-space: nowrap; color: #2563eb; }
+
+.tabs { display: flex; gap: 6px; border-bottom: 1px solid #e5e7eb; margin-bottom: 16px; }
+.tabs button { background: transparent; color: #4b5563; border-radius: 8px 8px 0 0; border-bottom: 2px solid transparent; }
+.tabs button:hover { background: #f3f4f6; }
+.tabs button[aria-selected="true"] { color: #1d4ed8; border-bottom-color: #2563eb; font-weight: 600; }
