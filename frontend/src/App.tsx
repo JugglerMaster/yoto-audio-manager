@@ -170,6 +170,7 @@ export function App() {
   }
 
   const pendingTakes = takes.filter(t => t.transcript_status !== 'done')
+  const finishedTakes = takes.filter(t => t.transcript_status === 'done')
 
   async function onSaveToken(e: FormEvent) {
     e.preventDefault()
@@ -378,20 +379,18 @@ export function App() {
       </section>
       <section className="panel grid-2">
         <div>
-          <div className="row between"><h2>Library</h2><span className="mono">{takes.length} items · click a take to open the reader</span></div>
-          <Paginated items={takes} label="Library">
+          <div className="row between"><h2>Library</h2><span className="mono">{finishedTakes.length} finished · click a story to open the reader</span></div>
+          <Paginated items={finishedTakes} label="Library">
             {pageItems => <table>
-              <thead><tr><th>Title</th><th>Duration</th><th>Transcript</th><th>Actions</th></tr></thead>
+              <thead><tr><th>Title</th><th>Duration</th></tr></thead>
               <tbody>
                 {pageItems.map(t => (
-                  <tr key={t.id} className={selected?.id === t.id ? 'selected' : ''} onClick={() => onSelect(t)}>
-                    <td><div>{t.title}</div><div className="mono">{t.original_filename}</div></td>
+                  <tr key={t.id} className={`story-row${selected?.id === t.id ? ' selected' : ''}`} onClick={() => onSelect(t)}>
+                    <td><div>{t.title}</div><div className="mono">{t.original_filename}</div>{t.duplicate_of && <div className="mono">dup of #{t.duplicate_of}</div>}</td>
                     <td>{fmtDuration(t.duration_seconds)}</td>
-                    <td><span className={`badge ${t.transcript_status}`}>{t.transcript_status}</span>{t.duplicate_of && <div className="mono">dup of #{t.duplicate_of}</div>}</td>
-                    <td><button disabled={busy} onClick={(e) => { e.stopPropagation(); onTranscribe(t) }}>Transcribe</button></td>
                   </tr>
                 ))}
-                {takes.length === 0 && <tr><td colSpan={4} className="empty">No takes imported yet.</td></tr>}
+                {finishedTakes.length === 0 && <tr><td colSpan={2} className="empty">No finished transcripts yet.</td></tr>}
               </tbody>
             </table>}
           </Paginated>
