@@ -59,6 +59,11 @@ export type Suggestion = {
   created_at: string
 }
 
+export type Saga = { id: number; title: string; description: string; status: string }
+export type Episode = { id: number; saga_id: number; title: string; order_index: number; status: string; summary: string }
+export type StorySegment = { id: number; episode_id: number; take_id?: number | null; transcript_segment_idx?: number | null; order_index: number; text: string; source: string; notes: string }
+export type CanonFact = { id: number; saga_id: number; title: string; fact: string; status: string; source: string }
+
 const TOKEN_KEY = 'yoto_ui_token'
 
 export function getUiToken(): string {
@@ -137,4 +142,26 @@ export async function listSuggestions(): Promise<Suggestion[]> {
 export async function setSuggestionStatus(id: number, status: string): Promise<Suggestion> {
   const params = new URLSearchParams({ status })
   return (await req(`/api/suggestions/${id}/status?${params.toString()}`, { method: 'POST' })).json()
+}
+
+
+export async function listSagas(): Promise<Saga[]> { return (await req('/api/story/sagas')).json() }
+export async function createSaga(title: string, description = ''): Promise<Saga> {
+  return (await req('/api/story/sagas', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title, description }) })).json()
+}
+export async function listEpisodes(sagaId: number): Promise<Episode[]> { return (await req(`/api/story/sagas/${sagaId}/episodes`)).json() }
+export async function createEpisode(sagaId: number, title: string, order_index = 0): Promise<Episode> {
+  return (await req(`/api/story/sagas/${sagaId}/episodes`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title, order_index }) })).json()
+}
+export async function listSegments(episodeId: number): Promise<StorySegment[]> { return (await req(`/api/story/episodes/${episodeId}/segments`)).json() }
+export async function addSegment(episodeId: number, payload: Partial<StorySegment> & { text: string }): Promise<StorySegment> {
+  return (await req(`/api/story/episodes/${episodeId}/segments`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })).json()
+}
+export async function listCanon(sagaId: number): Promise<CanonFact[]> { return (await req(`/api/story/sagas/${sagaId}/canon`)).json() }
+export async function proposeCanon(sagaId: number, title: string, fact: string): Promise<CanonFact> {
+  return (await req(`/api/story/sagas/${sagaId}/canon`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title, fact, source: 'ui' }) })).json()
+}
+export async function setCanonStatus(factId: number, status: string): Promise<CanonFact> {
+  const params = new URLSearchParams({ status })
+  return (await req(`/api/story/canon/${factId}/status?${params.toString()}`, { method: 'POST' })).json()
 }

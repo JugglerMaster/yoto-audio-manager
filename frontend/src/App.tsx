@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useState } from 'react'
-import { cancelJob, enqueueTranscription, getTranscript, getUiToken, importPath, Job, listJobs, listSuggestions, listTakes, listWorkers, requeueJob, setSuggestionStatus, setUiToken, Suggestion, Take, Transcript, uploadFiles, Worker } from './lib/api'
+import { addSegment, cancelJob, createEpisode, createSaga, enqueueTranscription, getTranscript, getUiToken, importPath, Job, listCanon, listEpisodes, listJobs, listSagas, listSegments, listSuggestions, listTakes, listWorkers, proposeCanon, requeueJob, setCanonStatus, setSuggestionStatus, setUiToken, CanonFact, Episode, Saga, StorySegment, Suggestion, Take, Transcript, uploadFiles, Worker } from './lib/api'
 
 function fmtDuration(seconds?: number | null) {
   if (!seconds && seconds !== 0) return '—'
@@ -13,6 +13,17 @@ export function App() {
   const [jobs, setJobs] = useState<Job[]>([])
   const [workers, setWorkers] = useState<Worker[]>([])
   const [suggestions, setSuggestions] = useState<Suggestion[]>([])
+  const [sagas, setSagas] = useState<Saga[]>([])
+  const [episodes, setEpisodes] = useState<Episode[]>([])
+  const [segments, setSegments] = useState<StorySegment[]>([])
+  const [canon, setCanon] = useState<CanonFact[]>([])
+  const [selectedSagaId, setSelectedSagaId] = useState<number | null>(null)
+  const [selectedEpisodeId, setSelectedEpisodeId] = useState<number | null>(null)
+  const [newSagaTitle, setNewSagaTitle] = useState('')
+  const [newEpisodeTitle, setNewEpisodeTitle] = useState('')
+  const [newSegmentText, setNewSegmentText] = useState('')
+  const [newCanonTitle, setNewCanonTitle] = useState('')
+  const [newCanonFact, setNewCanonFact] = useState('')
   const [selected, setSelected] = useState<Take | null>(null)
   const [transcript, setTranscript] = useState<Transcript | null>(null)
   const [q, setQ] = useState('')
@@ -22,10 +33,20 @@ export function App() {
   const [needsAuth, setNeedsAuth] = useState(false)
   const [tokenInput, setTokenInput] = useState(getUiToken())
 
-  async function refresh(query = q) {
+  async function refresh(query = q, sagaId = selectedSagaId, episodeId = selectedEpisodeId) {
     try {
-      const [t, j, w, sg] = await Promise.all([listTakes(query), listJobs(), listWorkers(), listSuggestions().catch(() => [])])
-      setTakes(t); setJobs(j); setWorkers(w); setSuggestions(sg); setNeedsAuth(false)
+      const [t, j, w, sg, sagaList] = await Promise.all([listTakes(query), listJobs(), listWorkers(), listSuggestions().catch(() => []), listSagas().catch(() => [])])
+      setTakes(t); setJobs(j); setWorkers(w); setSuggestions(sg); setSagas(sagaList); setNeedsAuth(false)
+      const activeSagaId = sagaId ?? (sagaList[0]?.id ?? null)
+      setSelectedSagaId(activeSagaId)
+      if (activeSagaId) {
+        const [eps, cf] = await Promise.all([listEpisodes(activeSagaId).catch(() => []), listCanon(activeSagaId).catch(() => [])])
+        setEpisodes(eps); setCanon(cf)
+        const activeEpisodeId = episodeId ?? (eps[0]?.id ?? null)
+        setSelectedEpisodeId(activeEpisodeId)
+        if (activeEpisodeId) setSegments(await listSegments(activeEpisodeId).catch(() => []))
+        else setSegments([])
+      } else { setEpisodes([]); setSegments([]); setCanon([]); setSelectedEpisodeId(null) }
       if (selected) {
         const next = t.find(x => x.id === selected.id) || null
         setSelected(next)
@@ -41,7 +62,7 @@ export function App() {
   useEffect(() => {
     const id = setInterval(() => { refresh().catch(() => {}) }, 5000)
     return () => clearInterval(id)
-  }, [q, selected?.id])
+  }, [q, selected?.id, selectedSagaId, selectedEpisodeId])
 
   async function onSearch(e: FormEvent) {
     e.preventDefault()
@@ -212,6 +233,63 @@ export function App() {
               {jobs.length === 0 && <tr><td colSpan={5} className="empty">No jobs.</td></tr>}
             </tbody>
           </table>
+        </div>
+      </section>
+
+      <section className="panel">
+        <div className="row between"><h2>Story / Canon (staged)</h2><span className="mono">Agents propose; humans review</span></div>
+        <div className="grid-2">
+          <div className="stack">
+            <div className="row">
+              <input value={newSagaTitle} onChange={e => setNewSagaTitle(e.target.value)} placeholder="New saga title" />
+              <button disabled={busy || !newSagaTitle.trim()} onClick={async () => { setBusy(true); try { const s = await createSaga(newSagaTitle.trim()); setNewSagaTitle(''); await refresh(q, s.id, null) } finally { setBusy(false) } }}>Add saga</button>
+            </div>
+            <div className="row">
+              <select value={selectedSagaId ?? ''} onChange={e => refresh(q, Number(e.target.value) || null, null)}>
+                <option value="">Select saga...</option>
+                {sagas.map(s => <option key={s.id} value={s.id}>{s.title}</option>)}
+              </select>
+            </div>
+            {selectedSagaId && <>
+              <div className="row">
+                <input value={newEpisodeTitle} onChange={e => setNewEpisodeTitle(e.target.value)} placeholder="New episode title" />
+                <button disabled={busy || !newEpisodeTitle.trim()} onClick={async () => { setBusy(true); try { const ep = await createEpisode(selectedSagaId, newEpisodeTitle.trim(), episodes.length); setNewEpisodeTitle(''); await refresh(q, selectedSagaId, ep.id) } finally { setBusy(false) } }}>Add episode</button>
+              </div>
+              <div className="row">
+                <select value={selectedEpisodeId ?? ''} onChange={e => refresh(q, selectedSagaId, Number(e.target.value) || null)}>
+                  <option value="">Select episode...</option>
+                  {episodes.map(ep => <option key={ep.id} value={ep.id}>{ep.order_index}: {ep.title}</option>)}
+                </select>
+              </div>
+              <div className="stack">
+                <label>Add segment {selected ? `(from selected take #${selected.id})` : ''}</label>
+                <textarea value={newSegmentText} onChange={e => setNewSegmentText(e.target.value)} placeholder="Segment text / beat..." rows={3} />
+                <button disabled={busy || !selectedEpisodeId || !newSegmentText.trim()} onClick={async () => { if (!selectedEpisodeId) return; setBusy(true); try { await addSegment(selectedEpisodeId, { text: newSegmentText.trim(), take_id: selected?.id, source: selected ? 'transcript' : 'manual', order_index: segments.length }); setNewSegmentText(''); await refresh() } finally { setBusy(false) } }}>Add segment</button>
+              </div>
+              <table>
+                <thead><tr><th>#</th><th>Text</th><th>Source</th></tr></thead>
+                <tbody>
+                  {segments.map(seg => <tr key={seg.id}><td>{seg.order_index}</td><td>{seg.text}<div className="mono">take={seg.take_id ?? '—'}</div></td><td className="mono">{seg.source}</td></tr>)}
+                  {segments.length === 0 && <tr><td colSpan={3} className="empty">No segments.</td></tr>}
+                </tbody>
+              </table>
+            </>}
+          </div>
+          <div className="stack">
+            <h3>Canon facts</h3>
+            {selectedSagaId ? <>
+              <input value={newCanonTitle} onChange={e => setNewCanonTitle(e.target.value)} placeholder="Canon fact title" />
+              <textarea value={newCanonFact} onChange={e => setNewCanonFact(e.target.value)} placeholder="Fact..." rows={3} />
+              <button disabled={busy || !newCanonTitle.trim() || !newCanonFact.trim()} onClick={async () => { setBusy(true); try { await proposeCanon(selectedSagaId, newCanonTitle.trim(), newCanonFact.trim()); setNewCanonTitle(''); setNewCanonFact(''); await refresh() } finally { setBusy(false) } }}>Propose canon fact</button>
+              <table>
+                <thead><tr><th>Fact</th><th>Status</th><th>Actions</th></tr></thead>
+                <tbody>
+                  {canon.map(c => <tr key={c.id}><td><div>{c.title}</div><div className="mono">{c.fact}</div></td><td><span className={`badge ${c.status}`}>{c.status}</span></td><td className="row"><button disabled={busy} onClick={async () => { setBusy(true); try { await setCanonStatus(c.id, 'accepted'); await refresh() } finally { setBusy(false) } }}>Accept</button><button disabled={busy} onClick={async () => { setBusy(true); try { await setCanonStatus(c.id, 'rejected'); await refresh() } finally { setBusy(false) } }}>Reject</button></td></tr>)}
+                  {canon.length === 0 && <tr><td colSpan={3} className="empty">No canon facts.</td></tr>}
+                </tbody>
+              </table>
+            </> : <p className="empty">Select a saga to manage canon.</p>}
+          </div>
         </div>
       </section>
     </main>
