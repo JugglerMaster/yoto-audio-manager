@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useState } from 'react'
 import { TranscriptReader } from './TranscriptReader'
-import { addSegment, approveYotoPublication, cancelJob, completeYotoDeviceAuth, createEpisode, createSaga, enqueueTranscription, getTranscript, getUiToken, getYotoAuthStatus, importPath, Job, listCanon, listEpisodes, listJobs, listSagas, listSegments, listSuggestions, listTakes, listWorkers, listYotoPublications, proposeCanon, publishYotoPublication, requeueJob, setCanonStatus, setSuggestionStatus, setUiToken, setYotoRefreshToken, stageYotoPublication, startYotoDeviceAuth, Take, Transcript, uploadFiles, CanonFact, Episode, Saga, StorySegment, Suggestion, Worker, YotoAuthStatus, YotoPublication } from './lib/api'
+import { UploadReview, type UploadDuplicate } from './UploadReview'
+import { addSegment, approveYotoPublication, cancelJob, completeYotoDeviceAuth, createEpisode, createSaga, deleteTake, enqueueTranscription, getTranscript, getUiToken, getYotoAuthStatus, importPath, Job, listCanon, listEpisodes, listJobs, listSagas, listSegments, listSuggestions, listTakes, listWorkers, listYotoPublications, proposeCanon, publishYotoPublication, requeueJob, setCanonStatus, setSuggestionStatus, setUiToken, setYotoRefreshToken, stageYotoPublication, startYotoDeviceAuth, Take, Transcript, uploadFiles, CanonFact, Episode, Saga, StorySegment, Suggestion, Worker, YotoAuthStatus, YotoPublication } from './lib/api'
 
 function fmtDuration(seconds?: number | null) {
   if (!seconds && seconds !== 0) return '—'
@@ -36,6 +37,7 @@ export function App() {
   const [q, setQ] = useState('')
   const [path, setPath] = useState('')
   const [status, setStatus] = useState('')
+  const [uploadReview, setUploadReview] = useState<UploadDuplicate[]>([])
   const [busy, setBusy] = useState(false)
   const [activeTab, setActiveTab] = useState<'home' | 'transcripts' | 'story' | 'yoto'>('home')
   const [needsAuth, setNeedsAuth] = useState(false)
@@ -103,6 +105,10 @@ export function App() {
       const result = await uploadFiles(files)
       const unique = result.imported_count - result.duplicate_count
       setStatus(`Uploaded ${files.length}: ${unique} unique, ${result.duplicate_count} byte-identical copies kept with their own names, errors ${result.error_count}`)
+      const duplicates = (result.results || [])
+        .filter((r: any) => r.take && !r.created)
+        .map((r: any) => ({ take_id: r.take.id, filename: r.filename, duplicate_of: r.take.duplicate_of }))
+      setUploadReview(duplicates)
       await refresh()
     } catch (err) { setStatus(String(err)) }
     finally { setBusy(false); e.target.value = '' }
@@ -154,6 +160,27 @@ export function App() {
     }
   }
 
+  async function removeDuplicate(takeId: number) {
+    setBusy(true)
+    try {
+      await deleteTake(takeId)
+      setUploadReview(prev => prev.filter(item => item.take_id !== takeId))
+      await refresh()
+    } catch (err) { setStatus(String(err)) }
+    finally { setBusy(false) }
+  }
+
+  async function removeAllDuplicates() {
+    if (!window.confirm(`Delete ${uploadReview.length} flagged duplicate takes? Originals are not affected.`)) return
+    setBusy(true)
+    try {
+      for (const item of uploadReview) await deleteTake(item.take_id)
+      setUploadReview([])
+      await refresh()
+    } catch (err) { setStatus(String(err)) }
+    finally { setBusy(false) }
+  }
+
   if (needsAuth) {
     return <main className="app"><section className="panel stack" style={{maxWidth:520, margin:'60px auto'}}>
       <h1>Yoto Audio Manager</h1>
@@ -180,6 +207,13 @@ export function App() {
         <button type="button" role="tab" aria-selected={activeTab === 'yoto'} onClick={() => setActiveTab('yoto')}>Yoto</button>
       </nav>
       {status && <p className="status" role="status">{status}</p>}
+      <UploadReview
+        items={uploadReview}
+        busy={busy}
+        onDelete={removeDuplicate}
+        onKeep={takeId => setUploadReview(prev => prev.filter(item => item.take_id !== takeId))}
+        onDeleteAll={removeAllDuplicates}
+      />
 
       {activeTab === 'home' && <>
       <section className="panel grid">

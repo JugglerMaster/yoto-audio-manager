@@ -113,6 +113,10 @@ export async function importPath(path: string): Promise<any> {
   return (await req(`/api/takes/import-path?${params.toString()}`, { method: 'POST' })).json()
 }
 
+export async function deleteTake(takeId: number): Promise<{ deleted: number }> {
+  return (await req(`/api/takes/${takeId}`, { method: 'DELETE' })).json()
+}
+
 export async function uploadFiles(files: File[]): Promise<any> {
   const fd = new FormData()
   for (const file of files) fd.append('files', file)

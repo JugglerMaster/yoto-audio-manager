@@ -10,7 +10,10 @@ from app.models.take import Take  # noqa: F401
 
 
 def test_upload_keeps_distinct_files_and_only_dedupes_identical_bytes(tmp_path: Path, monkeypatch):
-    engine = create_engine(f"sqlite:///{tmp_path / 'test.db'}")
+    engine = create_engine(
+        f"sqlite:///{tmp_path / 'test.db'}",
+        connect_args={"check_same_thread": False},
+    )
     SQLModel.metadata.create_all(engine)
 
     def override_get_session():
@@ -32,6 +35,7 @@ def test_upload_keeps_distinct_files_and_only_dedupes_identical_bytes(tmp_path: 
             assert body["imported_count"] == 3, body
             assert body["duplicate_count"] == 0, body
             assert body["error_count"] == 0, body
+            assert all(isinstance(r["take"]["id"], int) for r in body["results"]), body
 
             duplicate = client.post("/api/takes/upload", files=[
                 ("files", ("alpha-copy.m4a", b"unique-alpha", "audio/mp4")),
@@ -48,5 +52,14 @@ def test_upload_keeps_distinct_files_and_only_dedupes_identical_bytes(tmp_path: 
             assert same_body["imported_count"] == 3, same_body
             assert same_body["duplicate_count"] == 1, same_body
             assert same_body["error_count"] == 0, same_body
+
+            duplicate_id = same_body["results"][2]["take"]["id"]
+            deleted = client.delete(f"/api/takes/{duplicate_id}")
+            assert deleted.status_code == 200, deleted.text
+            assert deleted.json() == {"deleted": duplicate_id}
+
+            unique_id = body["results"][0]["take"]["id"]
+            blocked = client.delete(f"/api/takes/{unique_id}")
+            assert blocked.status_code == 400, blocked.text
     finally:
         app.dependency_overrides.clear()

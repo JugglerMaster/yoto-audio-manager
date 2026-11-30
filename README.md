@@ -58,7 +58,7 @@ App: `http://192.168.1.33:8789` on the LAN, or `https://nasomv.tailc05f54.ts.net
 - UI: import by NAS-visible path or upload a file.
 - API: `POST /api/takes/import-path?path=/path/to/folder`
 - Supported: `.m4a,.mp3,.wav,.aac,.flac,.ogg,.opus`
-- Originals copied to `data/audio/` by default. Every uploaded file gets its own take; byte-identical files reuse the stored audio and are marked `duplicate_of` instead of being silently dropped.
+- Originals copied to `data/audio/` by default. Every uploaded file gets its own take; byte-identical files reuse the stored audio and are marked `duplicate_of` instead of being silently dropped. A post-upload review panel lets you keep or delete each flagged copy; originals cannot be deleted there.
 
 ## Transcription flow
 

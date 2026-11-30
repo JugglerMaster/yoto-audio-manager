@@ -11,7 +11,7 @@ from app.config import settings
 from app.db import get_session
 from app.models.take import Take
 from app.models.transcript import TranscriptSegment
-from app.services.importer import import_file, import_path
+from app.services.importer import delete_duplicate_take, import_file, import_path
 from app.services.jobs import enqueue_transcription, serialize_job
 from app.models.job import Job
 
@@ -56,6 +56,17 @@ def get_take(take_id: int, session: Session = Depends(get_session),
     return take
 
 
+@router.delete("/{take_id}")
+def delete_take(take_id: int, session: Session = Depends(get_session),
+    _ui: None = Depends(require_ui_auth),
+):
+    try:
+        return {"deleted": delete_duplicate_take(session, take_id)}
+    except ValueError as e:
+        status = 404 if str(e) == "Take not found" else 400
+        raise HTTPException(status_code=status, detail=str(e))
+
+
 @router.post("/upload")
 async def upload_takes(files: list[UploadFile] = File(...), session: Session = Depends(get_session),
     _ui: None = Depends(require_ui_auth),
@@ -72,7 +83,9 @@ async def upload_takes(files: list[UploadFile] = File(...), session: Session = D
         try:
             tmp.write_bytes(await file.read())
             take, created = import_file(session, tmp, copy=True)
-            results.append({"take": take, "created": created, "filename": filename, "error": None})
+            # Snapshot immediately: later commits expire ORM attributes, and
+            # returning expired SQLModel objects serializes null IDs.
+            results.append({"take": take.model_dump(), "created": created, "filename": filename, "error": None})
         except Exception as e:
             results.append({"take": None, "created": False, "filename": filename, "error": str(e)})
         finally:

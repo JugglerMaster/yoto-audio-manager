@@ -5,6 +5,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
+from sqlalchemy import text
+from sqlmodel import delete
+
 def _probe_duration_mutagen(path: Path) -> Optional[float]:
     try:
         from mutagen import File as MutagenFile
@@ -21,6 +24,7 @@ from sqlmodel import Session, select
 
 from app.config import settings
 from app.models.take import Take
+from app.models.transcript import TranscriptSegment
 
 SUPPORTED_EXTS = {".m4a", ".mp3", ".wav", ".aac", ".flac", ".ogg", ".opus"}
 VOICE_MEMO_RE = re.compile(r"(?P<dt>\d{4}-\d{2}-\d{2} \d{2}[.\:]\d{2}[.\:]\d{2})")
@@ -121,3 +125,21 @@ def import_path(session: Session, path: Path, *, recursive: bool = True, copy: b
         "duplicate_ids": duplicates,
         "errors": errors,
     }
+
+
+def delete_duplicate_take(session: Session, take_id: int) -> int:
+    """Delete only a flagged byte-identical take. Real recordings are protected."""
+    take = session.get(Take, take_id)
+    if not take:
+        raise ValueError("Take not found")
+    if take.duplicate_of is None:
+        raise ValueError("Only flagged duplicate takes can be deleted here")
+    session.exec(delete(TranscriptSegment).where(TranscriptSegment.take_id == take_id))
+    has_fts = session.exec(
+        text("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'take_transcript_fts'")
+    ).first()
+    if has_fts:
+        session.exec(text("DELETE FROM take_transcript_fts WHERE take_id = :id"), params={"id": take_id})
+    session.delete(take)
+    session.commit()
+    return take_id
