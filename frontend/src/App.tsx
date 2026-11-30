@@ -37,7 +37,7 @@ export function App() {
   const [path, setPath] = useState('')
   const [status, setStatus] = useState('')
   const [busy, setBusy] = useState(false)
-  const [activeTab, setActiveTab] = useState<'home' | 'story' | 'yoto'>('home')
+  const [activeTab, setActiveTab] = useState<'home' | 'transcripts' | 'story' | 'yoto'>('home')
   const [needsAuth, setNeedsAuth] = useState(false)
   const [signingIn, setSigningIn] = useState(false)
   const [tokenInput, setTokenInput] = useState(getUiToken())
@@ -117,11 +117,14 @@ export function App() {
     finally { setBusy(false) }
   }
 
-  async function onSelect(take: Take) {
+  async function onSelect(take: Take, openTab = false) {
+    if (openTab) setActiveTab('transcripts')
     setSelected(take)
     setTranscript(null)
     setTranscript(await getTranscript(take.id).catch(() => null))
   }
+
+  const pendingTakes = takes.filter(t => t.transcript_status !== 'done')
 
   async function onSaveToken(e: FormEvent) {
     e.preventDefault()
@@ -171,6 +174,7 @@ export function App() {
 
       <nav className="tabs" role="tablist" aria-label="Main sections">
         <button type="button" role="tab" aria-selected={activeTab === 'home'} onClick={() => setActiveTab('home')}>Home</button>
+        <button type="button" role="tab" aria-selected={activeTab === 'transcripts'} onClick={() => setActiveTab('transcripts')}>Transcripts</button>
         <button type="button" role="tab" aria-selected={activeTab === 'story'} onClick={() => setActiveTab('story')}>Story / Canon</button>
         <button type="button" role="tab" aria-selected={activeTab === 'yoto'} onClick={() => setActiveTab('yoto')}>Yoto</button>
       </nav>
@@ -201,31 +205,25 @@ export function App() {
 
       <section className="panel grid-2">
         <div>
-          <div className="row between"><h2>Library</h2><span className="mono">{takes.length} items · click a take to open the transcript reader</span></div>
+          <div className="row between"><h2>Pending audio transcriptions</h2><span className="mono">{pendingTakes.length} pending</span></div>
           <table>
-            <thead><tr><th>Title</th><th>Duration</th><th>Transcript</th><th>Actions</th></tr></thead>
+            <thead><tr><th>Title</th><th>Status</th><th>Actions</th></tr></thead>
             <tbody>
-              {takes.map(t => (
-                <tr key={t.id} className={selected?.id === t.id ? 'selected' : ''} onClick={() => onSelect(t)}>
+              {pendingTakes.map(t => (
+                <tr key={t.id}>
                   <td><div>{t.title}</div><div className="mono">{t.original_filename}</div></td>
-                  <td>{fmtDuration(t.duration_seconds)}</td>
                   <td><span className={`badge ${t.transcript_status}`}>{t.transcript_status}</span></td>
-                  <td><button disabled={busy} onClick={(e) => { e.stopPropagation(); onTranscribe(t) }}>Transcribe</button></td>
+                  <td className="row">
+                    <button disabled={busy} onClick={() => onTranscribe(t)}>Transcribe</button>
+                    <button disabled={busy} onClick={() => onSelect(t, true)}>Open reader</button>
+                  </td>
                 </tr>
               ))}
-              {takes.length === 0 && <tr><td colSpan={4} className="empty">No takes imported yet.</td></tr>}
+              {pendingTakes.length === 0 && <tr><td colSpan={3} className="empty">No pending audio — everything is transcribed.</td></tr>}
             </tbody>
           </table>
         </div>
         <div>
-          <h2>Transcript</h2>
-          {!selected && <p className="empty">Select a take.</p>}
-          {selected && <div className="stack">
-            <div><strong>{selected.title}</strong></div>
-            <div className="mono">status={transcript?.status || selected.transcript_status} model={transcript?.model || '—'} lang={transcript?.language || '—'}</div>
-            {transcript?.error && <p className="error">{transcript.error}</p>}
-            <TranscriptReader transcript={transcript} title={selected.title} />
-          </div>}
           <h3>Workers</h3>
           <table>
             <thead><tr><th>ID</th><th>Status</th><th>Last seen</th><th>Model</th></tr></thead>
@@ -279,6 +277,45 @@ export function App() {
               {jobs.length === 0 && <tr><td colSpan={5} className="empty">No jobs.</td></tr>}
             </tbody>
           </table>
+        </div>
+      </section>
+      </>}
+
+      {activeTab === 'transcripts' && <>
+      <section className="panel">
+        <form onSubmit={onSearch} className="row">
+          <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search takes..." />
+          <button type="submit">Search</button>
+          <button type="button" onClick={() => { setQ(''); refresh('') }}>Clear</button>
+        </form>
+      </section>
+      <section className="panel grid-2">
+        <div>
+          <div className="row between"><h2>Library</h2><span className="mono">{takes.length} items · click a take to open the reader</span></div>
+          <table>
+            <thead><tr><th>Title</th><th>Duration</th><th>Transcript</th><th>Actions</th></tr></thead>
+            <tbody>
+              {takes.map(t => (
+                <tr key={t.id} className={selected?.id === t.id ? 'selected' : ''} onClick={() => onSelect(t)}>
+                  <td><div>{t.title}</div><div className="mono">{t.original_filename}</div></td>
+                  <td>{fmtDuration(t.duration_seconds)}</td>
+                  <td><span className={`badge ${t.transcript_status}`}>{t.transcript_status}</span></td>
+                  <td><button disabled={busy} onClick={(e) => { e.stopPropagation(); onTranscribe(t) }}>Transcribe</button></td>
+                </tr>
+              ))}
+              {takes.length === 0 && <tr><td colSpan={4} className="empty">No takes imported yet.</td></tr>}
+            </tbody>
+          </table>
+        </div>
+        <div>
+          <h2>Transcript reader</h2>
+          {!selected && <p className="empty">Select a take in the Library.</p>}
+          {selected && <div className="stack">
+            <div><strong>{selected.title}</strong></div>
+            <div className="mono">status={transcript?.status || selected.transcript_status} model={transcript?.model || '—'} lang={transcript?.language || '—'}</div>
+            {transcript?.error && <p className="error">{transcript.error}</p>}
+            <TranscriptReader transcript={transcript} title={selected.title} />
+          </div>}
         </div>
       </section>
       </>}
