@@ -44,18 +44,21 @@ export function App() {
   const [uploadReview, setUploadReview] = useState<UploadDuplicate[]>([])
   const [busy, setBusy] = useState(false)
   const autoRequeuedRef = useRef<Set<number>>(new Set())
+  const refreshGenRef = useRef(0)
   const autoRequeueBusyRef = useRef(false)
   const [activeTab, setActiveTab] = useState<'home' | 'transcripts' | 'story' | 'yoto'>('home')
   const [needsAuth, setNeedsAuth] = useState(false)
   const [signingIn, setSigningIn] = useState(false)
   const [tokenInput, setTokenInput] = useState(getUiToken())
 
-  async function refresh(query = q, sagaId = selectedSagaId, episodeId = selectedEpisodeId): Promise<boolean> {
+  async function refresh(query = q, sagaId = selectedSagaId, episodeId = selectedEpisodeId, resetEpisode = false): Promise<boolean> {
+    const gen = ++refreshGenRef.current
     try {
       const [t, j, w, sg, sagaList, yAuth, yPubs] = await Promise.all([
         listTakes(query), listJobs(), listWorkers(), listSuggestions().catch(() => []), listSagas().catch(() => []),
         getYotoAuthStatus().catch(() => null), listYotoPublications().catch(() => []),
       ])
+      if (gen !== refreshGenRef.current) return true // stale; discard everything (no side effects)
       setTakes(t); setJobs(j); setWorkers(w); setSuggestions(sg); setSagas(sagaList); setYotoAuth(yAuth); setYotoPublications(yPubs); setNeedsAuth(false)
 
       for (const id of [...autoRequeuedRef.current]) {
@@ -84,7 +87,7 @@ export function App() {
       if (activeSagaId) {
         const [eps, cf] = await Promise.all([listEpisodes(activeSagaId).catch(() => []), listCanon(activeSagaId).catch(() => [])])
         setEpisodes(eps); setCanon(cf)
-        const activeEpisodeId = episodeId ?? (eps[0]?.id ?? null)
+        const activeEpisodeId = resetEpisode ? null : (episodeId ?? (eps[0]?.id ?? null))
         setSelectedEpisodeId(activeEpisodeId)
         if (activeEpisodeId) setSegments(await listSegments(activeEpisodeId).catch(() => []))
         else setSegments([])
@@ -482,7 +485,7 @@ export function App() {
                     const saga = sagas.find(x => x.id === moveTargetSagaId)
                     setStatus(`Moved "${updated.title}" to "${saga?.title ?? '?'}"`)
                     setMoveTargetSagaId(null)
-                    await refresh(q, moveTargetSagaId, updated.id)
+                    await refresh(q, selectedSagaId, null, true)
                   } catch (err) { setStatus(String(err)) } finally { setBusy(false) }
                 }}>Move</button>
               </div>}
