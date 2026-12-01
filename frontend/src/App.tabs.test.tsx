@@ -97,3 +97,83 @@ describe('tabs', () => {
     })
   })
 })
+
+describe('story tab', () => {
+  const saga = { id: 1, title: 'Saga', description: '', status: 'active' }
+  const episode = { id: 1, saga_id: 1, title: 'Story One', order_index: 0, status: 'draft', summary: '' }
+  const segment = { id: 1, episode_id: 1, take_id: null, transcript_segment_idx: null, order_index: 0, text: 'intro', source: 'manual', notes: '' }
+
+  function storyFetch(url: string, init?: RequestInit) {
+    if (url === '/api/story/sagas') return Promise.resolve(new Response(JSON.stringify([saga]), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+    if (url === '/api/story/sagas/1/episodes') return Promise.resolve(new Response(JSON.stringify([episode]), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+    if (url === '/api/story/sagas/1/canon') return Promise.resolve(new Response('[]', { status: 200, headers: { 'Content-Type': 'application/json' } }))
+    if (url === '/api/story/episodes/1/segments' && !init?.method) return Promise.resolve(new Response(JSON.stringify([segment]), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+    if (url === '/api/story/episodes/1' && init?.method === 'PATCH') {
+      return Promise.resolve(new Response(JSON.stringify({ ...episode, title: JSON.parse(String(init.body)).title ?? episode.title, status: 'recorded' }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+    }
+    if (url === '/api/story/episodes/1' && init?.method === 'DELETE') {
+      return Promise.resolve(new Response(JSON.stringify({ episode_id: 1, segments_deleted: 1 }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+    }
+    if (url.startsWith('/api/yoto/auth/status')) {
+      return Promise.resolve(new Response(JSON.stringify({ client_id_configured: false, authenticated: false, access_token_expired: false, device_auth_pending: false }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+    }
+    if (url.startsWith('/api/yoto/publications')) return Promise.resolve(new Response('[]', { status: 200, headers: { 'Content-Type': 'application/json' } }))
+    if (url.startsWith('/api/takes')) return Promise.resolve(new Response('[]', { status: 200, headers: { 'Content-Type': 'application/json' } }))
+    if (url.startsWith('/api/jobs')) return Promise.resolve(new Response('[]', { status: 200, headers: { 'Content-Type': 'application/json' } }))
+    if (url === '/api/workers') return Promise.resolve(new Response('[]', { status: 200, headers: { 'Content-Type': 'application/json' } }))
+    if (url.startsWith('/api/suggestions')) return Promise.resolve(new Response('[]', { status: 200, headers: { 'Content-Type': 'application/json' } }))
+    return Promise.resolve(new Response('[]', { status: 200, headers: { 'Content-Type': 'application/json' } }))
+  }
+
+  beforeEach(() => {
+    localStorage.clear()
+    localStorage.setItem('yoto_ui_token', 'test-token')
+    vi.stubGlobal('fetch', vi.fn(storyFetch))
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    cleanup()
+  })
+
+  it('renames an episode via the Save button', async () => {
+    render(<App />)
+    await screen.findByText('Pending audio transcriptions')
+    fireEvent.click(screen.getByRole('tab', { name: 'Story / Canon' }))
+    await screen.findByLabelText('Episode title')
+    fireEvent.change(screen.getByLabelText('Episode title'), { target: { value: 'Story One Renamed' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => {
+      const fetchMock = fetch as ReturnType<typeof vi.fn>
+      const patchCall = fetchMock.mock.calls.find(call => String(call[0]) === '/api/story/episodes/1' && call[1]?.method === 'PATCH')
+      expect(patchCall).toBeTruthy()
+      expect(JSON.parse(String(patchCall![1]!.body))).toMatchObject({ title: 'Story One Renamed' })
+    })
+  })
+
+  it('shows a confirm and deletes an episode', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    render(<App />)
+    await screen.findByText('Pending audio transcriptions')
+    fireEvent.click(screen.getByRole('tab', { name: 'Story / Canon' }))
+    await screen.findByLabelText('Episode title')
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+    await waitFor(() => {
+      const fetchMock = fetch as ReturnType<typeof vi.fn>
+      expect(fetchMock.mock.calls.some(call => String(call[0]) === '/api/story/episodes/1' && call[1]?.method === 'DELETE')).toBe(true)
+    })
+  })
+
+  it('cancels the delete when confirm is dismissed', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(false)
+    render(<App />)
+    await screen.findByText('Pending audio transcriptions')
+    fireEvent.click(screen.getByRole('tab', { name: 'Story / Canon' }))
+    await screen.findByLabelText('Episode title')
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+    await waitFor(() => {
+      const fetchMock = fetch as ReturnType<typeof vi.fn>
+      expect(fetchMock.mock.calls.some(call => String(call[0]) === '/api/story/episodes/1' && call[1]?.method === 'DELETE')).toBe(false)
+    })
+  })
+})

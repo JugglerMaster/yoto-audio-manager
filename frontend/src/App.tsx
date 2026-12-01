@@ -4,7 +4,7 @@ import { PlaybackLibrary } from './PlaybackLibrary'
 import { UploadReview, type UploadDuplicate } from './UploadReview'
 import { Paginated } from './Paginated'
 import { stuckJobIds } from './lib/jobs'
-import { addSegment, approveYotoPublication, cancelJob, completeYotoDeviceAuth, createEpisode, createSaga, deleteTake, enqueueTranscription, getTranscript, getUiToken, getYotoAuthStatus, importPath, Job, listCanon, listEpisodes, listJobs, listSagas, listSegments, listSuggestions, listTakes, listWorkers, listYotoPublications, moveEpisode, proposeCanon, publishYotoPublication, requeueJob, setCanonStatus, setSuggestionStatus, setUiToken, setYotoRefreshToken, stageYotoPublication, startYotoDeviceAuth, Take, Transcript, uploadFiles, CanonFact, Episode, Saga, StorySegment, Suggestion, Worker, YotoAuthStatus, YotoPublication } from './lib/api'
+import { addSegment, approveYotoPublication, cancelJob, completeYotoDeviceAuth, createEpisode, createSaga, deleteEpisode, deleteTake, enqueueTranscription, getTranscript, getUiToken, getYotoAuthStatus, importPath, Job, listCanon, listEpisodes, listJobs, listSagas, listSegments, listSuggestions, listTakes, listWorkers, listYotoPublications, moveEpisode, proposeCanon, publishYotoPublication, requeueJob, setCanonStatus, setSuggestionStatus, setUiToken, setYotoRefreshToken, stageYotoPublication, startYotoDeviceAuth, Take, Transcript, updateEpisode, uploadFiles, CanonFact, Episode, Saga, StorySegment, Suggestion, Worker, YotoAuthStatus, YotoPublication } from './lib/api'
 
 function fmtDuration(seconds?: number | null) {
   if (!seconds && seconds !== 0) return '—'
@@ -51,6 +51,19 @@ export function App() {
   const [needsAuth, setNeedsAuth] = useState(false)
   const [signingIn, setSigningIn] = useState(false)
   const [tokenInput, setTokenInput] = useState(getUiToken())
+  const [episodeTitle, setEpisodeTitle] = useState('')
+  const [episodeSummary, setEpisodeSummary] = useState('')
+  const [episodeStatus, setEpisodeStatus] = useState('draft')
+  const lastSyncedEpisodeRef = useRef<number | null>(null)
+
+  useEffect(() => {
+    if (selectedEpisodeId === lastSyncedEpisodeRef.current) return
+    const ep = episodes.find(e => e.id === selectedEpisodeId)
+    setEpisodeTitle(ep?.title ?? '')
+    setEpisodeSummary(ep?.summary ?? '')
+    setEpisodeStatus(ep?.status ?? 'draft')
+    lastSyncedEpisodeRef.current = selectedEpisodeId
+  }, [selectedEpisodeId, episodes])
 
   async function refresh(query = q, sagaId: number | null | undefined = undefined, episodeId: number | null | undefined = undefined, keepSelection = false): Promise<boolean> {
     const gen = ++refreshGenRef.current
@@ -243,6 +256,32 @@ export function App() {
     } finally {
       setSigningIn(false)
     }
+  }
+
+  async function onSaveEpisode() {
+    const ep = episodes.find(e => e.id === selectedEpisodeId)
+    if (!ep) return
+    setBusy(true)
+    try {
+      const updated = await updateEpisode(ep.id, { title: episodeTitle.trim(), summary: episodeSummary.trim(), status: episodeStatus })
+      setStatus(`Updated "${updated.title}"`)
+      setEpisodeTitle(updated.title)
+      await refresh(q, selectedSagaId, updated.id, true)
+    } catch (err) { setStatus(String(err)) }
+    finally { setBusy(false) }
+  }
+
+  async function onDeleteEpisode() {
+    const ep = episodes.find(e => e.id === selectedEpisodeId)
+    if (!ep) return
+    if (!window.confirm(`Delete "${ep.title}"? This permanently removes ${segments.length} segment${segments.length === 1 ? '' : 's'}. Canon facts in the saga are kept.`)) return
+    setBusy(true)
+    try {
+      const result = await deleteEpisode(ep.id)
+      setStatus(`Deleted "${ep.title}" (${result.segments_deleted} segment${result.segments_deleted === 1 ? '' : 's'})`)
+      await refresh(q, selectedSagaId)
+    } catch (err) { setStatus(String(err)) }
+    finally { setBusy(false) }
   }
 
   async function removeDuplicate(takeId: number) {
@@ -503,6 +542,20 @@ export function App() {
                     await refresh(q, selectedSagaId, null)
                   } catch (err) { setStatus(String(err)) } finally { setBusy(false) }
                 }}>Move</button>
+              </div>}
+              {selectedEpisodeId && <div className="stack">
+                <label htmlFor="episode-title">Episode title</label>
+                <input id="episode-title" value={episodeTitle} onChange={e => setEpisodeTitle(e.target.value)} placeholder="Episode title" />
+                <label htmlFor="episode-summary">Summary</label>
+                <input id="episode-summary" value={episodeSummary} onChange={e => setEpisodeSummary(e.target.value)} placeholder="Summary (optional)" />
+                <label htmlFor="episode-status">Status</label>
+                <select id="episode-status" value={episodeStatus} onChange={e => setEpisodeStatus(e.target.value)}>
+                  {['draft', 'planned', 'recorded', 'published'].map(v => <option key={v} value={v}>{v}</option>)}
+                </select>
+                <div className="row">
+                  <button disabled={busy || !episodeTitle.trim()} onClick={onSaveEpisode}>Save</button>
+                  <button disabled={busy} onClick={onDeleteEpisode}>Delete</button>
+                </div>
               </div>}
               <p className="mono" style={{ fontSize: 11 }}>Moving keeps segments with the story; canon facts stay in the original saga.</p>
               <div className="stack">

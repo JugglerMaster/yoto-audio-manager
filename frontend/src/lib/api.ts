@@ -188,6 +188,19 @@ export async function moveEpisode(episodeId: number, sagaId: number, orderIndex?
   const body = orderIndex === undefined ? { saga_id: sagaId } : { saga_id: sagaId, order_index: orderIndex }
   return (await req(`/api/story/episodes/${episodeId}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).json()
 }
+export type EpisodeUpdate = {
+  title?: string
+  summary?: string
+  status?: string
+  order_index?: number
+  saga_id?: number
+}
+export async function updateEpisode(episodeId: number, fields: EpisodeUpdate): Promise<Episode> {
+  return (await req(`/api/story/episodes/${episodeId}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(fields) })).json()
+}
+export async function deleteEpisode(episodeId: number): Promise<{ episode_id: number; segments_deleted: number }> {
+  return (await req(`/api/story/episodes/${episodeId}`, { method: 'DELETE' })).json()
+}
 export async function listSegments(episodeId: number): Promise<StorySegment[]> { return (await req(`/api/story/episodes/${episodeId}/segments`)).json() }
 export async function addSegment(episodeId: number, payload: Partial<StorySegment> & { text: string }): Promise<StorySegment> {
   return (await req(`/api/story/episodes/${episodeId}/segments`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })).json()

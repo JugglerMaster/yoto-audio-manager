@@ -1,4 +1,3 @@
-from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
@@ -16,10 +15,15 @@ from app.services.story import (
     list_episodes,
     list_sagas,
     list_story_segments,
-    move_episode_to_saga,
     propose_canon_fact,
     serialize_canon_fact,
     set_canon_fact_status,
+)
+from app.services.story import (
+    delete_episode as delete_episode_service,
+)
+from app.services.story import (
+    update_episode as update_episode_service,
 )
 
 router = APIRouter(prefix="/api/story", tags=["story"])
@@ -36,15 +40,18 @@ class EpisodeCreate(BaseModel):
     summary: str = ""
 
 
-class EpisodeMove(BaseModel):
-    saga_id: int
-    order_index: Optional[int] = None
+class EpisodeUpdate(BaseModel):
+    title: str | None = Field(default=None, min_length=1)
+    summary: str | None = None
+    status: str | None = None
+    order_index: int | None = None
+    saga_id: int | None = None
 
 
 class SegmentCreate(BaseModel):
     text: str = Field(min_length=1)
-    take_id: Optional[int] = None
-    transcript_segment_idx: Optional[int] = None
+    take_id: int | None = None
+    transcript_segment_idx: int | None = None
     order_index: int = 0
     source: str = "manual"
     notes: str = ""
@@ -54,8 +61,8 @@ class CanonFactCreate(BaseModel):
     title: str = Field(min_length=1)
     fact: str = Field(min_length=1)
     source: str = "manual"
-    source_take_id: Optional[int] = None
-    source_segment_id: Optional[int] = None
+    source_take_id: int | None = None
+    source_segment_id: int | None = None
     rationale: str = ""
     actor: str = "human"
 
@@ -84,11 +91,27 @@ def post_episode(saga_id: int, req: EpisodeCreate, session: Session = Depends(ge
 
 
 @router.patch("/episodes/{episode_id}")
-def patch_episode(episode_id: int, req: EpisodeMove, session: Session = Depends(get_session), _ui: None = Depends(require_ui_auth)):
+def patch_episode(episode_id: int, req: EpisodeUpdate, session: Session = Depends(get_session), _ui: None = Depends(require_ui_auth)):
     try:
-        return move_episode_to_saga(session, episode_id, req.saga_id, req.order_index)
+        return update_episode_service(
+            session, episode_id,
+            title=req.title, summary=req.summary, status=req.status,
+            order_index=req.order_index, saga_id=req.saga_id,
+        )
     except ValueError as e:
-        raise HTTPException(status_code=404, detail=str(e))
+        detail = str(e)
+        status_code = 404 if "not found" in detail.lower() else 400
+        raise HTTPException(status_code=status_code, detail=detail)
+
+
+@router.delete("/episodes/{episode_id}")
+def delete_episode(episode_id: int, session: Session = Depends(get_session), _ui: None = Depends(require_ui_auth)):
+    try:
+        return delete_episode_service(session, episode_id)
+    except ValueError as e:
+        detail = str(e)
+        status_code = 404 if "not found" in detail.lower() else 400
+        raise HTTPException(status_code=status_code, detail=detail)
 
 
 @router.get("/episodes/{episode_id}/segments")
@@ -105,7 +128,7 @@ def post_segment(episode_id: int, req: SegmentCreate, session: Session = Depends
 
 
 @router.get("/sagas/{saga_id}/canon")
-def canon(saga_id: int, status: Optional[str] = Query(default=None), session: Session = Depends(get_session), _ui: None = Depends(require_ui_auth)):
+def canon(saga_id: int, status: str | None = Query(default=None), session: Session = Depends(get_session), _ui: None = Depends(require_ui_auth)):
     return [serialize_canon_fact(session, c) for c in list_canon_facts(session, saga_id, status=status)]
 
 

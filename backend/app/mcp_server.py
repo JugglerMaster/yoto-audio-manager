@@ -1,4 +1,3 @@
-from typing import Optional
 
 from fastmcp import FastMCP
 from sqlmodel import Session, select
@@ -9,13 +8,24 @@ from app.models.job import Job
 from app.models.take import Take
 from app.models.transcript import TranscriptSegment
 from app.services.jobs import enqueue_transcription, serialize_job
-from app.services.story import add_story_segment, create_episode, create_saga, list_canon_facts, list_episodes, list_sagas, list_story_segments, propose_canon_fact, serialize_canon_fact
+from app.services.story import (
+    add_story_segment,
+    create_episode,
+    create_saga,
+    delete_episode,
+    list_canon_facts,
+    list_episodes,
+    list_sagas,
+    list_story_segments,
+    propose_canon_fact,
+    serialize_canon_fact,
+    update_episode,
+)
 from app.services.suggestions import create_suggestion, list_suggestions
 from app.services.workers import list_workers
 from app.services.yoto import auth_status as yoto_auth_status_service
 from app.services.yoto import create_publication_plan, list_publications, serialize_publication
 from app.services.yoto_client import YotoError
-
 
 mcp = FastMCP("Yoto Audio Manager", instructions="Read/analyze/stage tools for Yoto audio library. Do not silently publish to Yoto.")
 
@@ -142,6 +152,21 @@ def create_episode_tool(saga_id: int, title: str, order_index: int = 0, summary:
 def list_episodes_tool(saga_id: int) -> list[dict]:
     with Session(engine) as session:
         return [{"id": e.id, "saga_id": e.saga_id, "title": e.title, "order_index": e.order_index, "status": e.status} for e in list_episodes(session, saga_id)]
+
+
+@mcp.tool
+def update_episode_tool(episode_id: int, title: str | None = None, summary: str | None = None, status: str | None = None, order_index: int | None = None, saga_id: int | None = None) -> dict:
+    """Rename/edit an episode (title, summary, status, order_index) or move it to another saga. Non-destructive."""
+    with Session(engine) as session:
+        e = update_episode(session, episode_id, title=title, summary=summary, status=status, order_index=order_index, saga_id=saga_id)
+        return {"id": e.id, "saga_id": e.saga_id, "title": e.title, "order_index": e.order_index, "status": e.status, "summary": e.summary}
+
+
+@mcp.tool
+def delete_episode_tool(episode_id: int) -> dict:
+    """Delete an episode and its segments. Saga-level canon facts are kept. Destructive — human should confirm first."""
+    with Session(engine) as session:
+        return delete_episode(session, episode_id)
 
 
 @mcp.tool

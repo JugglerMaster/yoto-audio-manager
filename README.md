@@ -13,7 +13,7 @@ Implemented slices:
 - React UI: tabbed Home (pending audio/workers/jobs), Transcripts (finished-only library with hoverable story rows, original recorded date, title/date sorting, and reader), Story-Canon, Playback, and Yoto workspace; multi-file upload, job queue with single and queue-all-pending transcription plus automatic recovery of orphaned running jobs, full transcript reader (text/timestamps/search/copy/download); paginated tables with 10/50/100 rows (10 default)
 - `yoto-helper` worker: `--mock` or real `faster-whisper` (if installed)
 - MCP Streamable HTTP server with read/analyze/staged-write tools
-- Saga/episode/segment/canon workspace (move a story/episode between sagas — segments follow, canon facts stay in the original saga) and staged suggestions
+- Saga/episode/segment/canon workspace (rename/edit/delete an episode — segments cascade on delete, canon facts stay in the saga; move a story/episode between sagas) and staged suggestions
 - Playback tab: per-saga library of canon facts (play the take a fact sources) and stories with a queued 
   audio player (Play/Pause, +5s/+15s time-jumps, seek bar, keyboard shortcuts); `GET /api/takes/{take_id}/audio`
 - Yoto MYO plan/auth/upload/transcode/create flow: agents stage only; UI approves and publishes

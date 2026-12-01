@@ -1,6 +1,5 @@
-from typing import Optional
 
-from sqlmodel import Session, select
+from sqlmodel import Session, delete, select
 
 from app.models.story import CanonFact, CanonFactEvent, Episode, Saga, StorySegment, utcnow
 from app.models.suggestion import Suggestion
@@ -42,31 +41,56 @@ def list_episodes(session: Session, saga_id: int) -> list[Episode]:
     ).all()
 
 
-def move_episode_to_saga(
+EPISODE_STATUSES = {"draft", "planned", "recorded", "published"}
+
+
+def update_episode(
     session: Session,
     episode_id: int,
-    target_saga_id: int,
-    order_index: Optional[int] = None,
+    title: str | None = None,
+    summary: str | None = None,
+    status: str | None = None,
+    order_index: int | None = None,
+    saga_id: int | None = None,
 ) -> Episode:
-    """Re-parent a story (episode) to another saga.
+    """Rename/edit an episode (title, summary, status, order_index) or move it.
 
-    Segments belong to the episode and follow it. Canon facts are saga-level
+    Only the fields passed are changed. Moving to another saga is allowed;
+    segments belong to the episode and follow it. Canon facts are saga-level
     and intentionally stay in their own saga.
     """
     ep = session.get(Episode, episode_id)
     if not ep:
         raise ValueError("Episode not found")
-    if not session.get(Saga, target_saga_id):
+
+    moving = saga_id is not None and saga_id != ep.saga_id
+    if moving and not session.get(Saga, saga_id):
         raise ValueError("Saga not found")
-    if ep.saga_id == target_saga_id and order_index is None:
-        return ep
-    if order_index is None:
-        siblings = session.exec(
-            select(Episode).where(Episode.saga_id == target_saga_id)
-        ).all()
-        order_index = max((e.order_index for e in siblings), default=-1) + 1
-    ep.saga_id = target_saga_id
-    ep.order_index = order_index
+
+    if not moving and order_index is None and title is None and summary is None and status is None:
+        return ep  # nothing actually changed
+
+    if title is not None:
+        if not title.strip():
+            raise ValueError("Episode title cannot be empty")
+        ep.title = title.strip()
+    if summary is not None:
+        ep.summary = summary
+    if status is not None:
+        if status not in EPISODE_STATUSES:
+            raise ValueError(f"Invalid episode status: {status}")
+        ep.status = status
+    if moving:
+        if order_index is None:
+            siblings = session.exec(
+                select(Episode).where(Episode.saga_id == saga_id)
+            ).all()
+            order_index = max((e.order_index for e in siblings), default=-1) + 1
+        ep.saga_id = saga_id
+        ep.order_index = order_index
+    elif order_index is not None:
+        ep.order_index = order_index
+
     ep.updated_at = utcnow()
     session.add(ep)
     session.commit()
@@ -74,12 +98,37 @@ def move_episode_to_saga(
     return ep
 
 
+def move_episode_to_saga(
+    session: Session,
+    episode_id: int,
+    target_saga_id: int,
+    order_index: int | None = None,
+) -> Episode:
+    if not session.get(Saga, target_saga_id):
+        raise ValueError("Saga not found")
+    return update_episode(session, episode_id, saga_id=target_saga_id, order_index=order_index)
+
+
+def delete_episode(session: Session, episode_id: int) -> dict:
+    """Delete an episode and its segments. Saga-level canon facts are kept."""
+    ep = session.get(Episode, episode_id)
+    if not ep:
+        raise ValueError("Episode not found")
+    segments = session.exec(
+        select(StorySegment).where(StorySegment.episode_id == episode_id)
+    ).all()
+    session.exec(delete(StorySegment).where(StorySegment.episode_id == episode_id))
+    session.delete(ep)
+    session.commit()
+    return {"episode_id": episode_id, "segments_deleted": len(segments)}
+
+
 def add_story_segment(
     session: Session,
     episode_id: int,
     text: str,
-    take_id: Optional[int] = None,
-    transcript_segment_idx: Optional[int] = None,
+    take_id: int | None = None,
+    transcript_segment_idx: int | None = None,
     order_index: int = 0,
     source: str = "manual",
     notes: str = "",
@@ -114,8 +163,8 @@ def _record_event(
     fact_id: int,
     action: str,
     *,
-    old_status: Optional[str] = None,
-    new_status: Optional[str] = None,
+    old_status: str | None = None,
+    new_status: str | None = None,
     actor: str = "human",
     note: str = "",
 ) -> CanonFactEvent:
@@ -139,9 +188,9 @@ def propose_canon_fact(
     title: str,
     fact: str,
     source: str = "mcp",
-    suggestion_id: Optional[int] = None,
-    source_take_id: Optional[int] = None,
-    source_segment_id: Optional[int] = None,
+    suggestion_id: int | None = None,
+    source_take_id: int | None = None,
+    source_segment_id: int | None = None,
     rationale: str = "",
     actor: str = "human",
 ) -> CanonFact:
@@ -175,7 +224,7 @@ def propose_canon_fact(
 def list_canon_facts(
     session: Session,
     saga_id: int,
-    status: Optional[str] = None,
+    status: str | None = None,
 ) -> list[CanonFact]:
     stmt = select(CanonFact).where(CanonFact.saga_id == saga_id).order_by(CanonFact.created_at.desc())
     if status:
