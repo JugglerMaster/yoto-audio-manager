@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react'
 import { TranscriptReader, formatRecordedAt } from './TranscriptReader'
+import { PlaybackLibrary } from './PlaybackLibrary'
 import { UploadReview, type UploadDuplicate } from './UploadReview'
 import { Paginated } from './Paginated'
 import { stuckJobIds } from './lib/jobs'
@@ -46,7 +47,7 @@ export function App() {
   const autoRequeuedRef = useRef<Set<number>>(new Set())
   const refreshGenRef = useRef(0)
   const autoRequeueBusyRef = useRef(false)
-  const [activeTab, setActiveTab] = useState<'home' | 'transcripts' | 'story' | 'yoto'>('home')
+  const [activeTab, setActiveTab] = useState<'home' | 'transcripts' | 'story' | 'playback' | 'yoto'>('home')
   const [needsAuth, setNeedsAuth] = useState(false)
   const [signingIn, setSigningIn] = useState(false)
   const [tokenInput, setTokenInput] = useState(getUiToken())
@@ -288,6 +289,7 @@ export function App() {
         <button type="button" role="tab" aria-selected={activeTab === 'home'} onClick={() => setActiveTab('home')}>Home</button>
         <button type="button" role="tab" aria-selected={activeTab === 'transcripts'} onClick={() => setActiveTab('transcripts')}>Transcripts</button>
         <button type="button" role="tab" aria-selected={activeTab === 'story'} onClick={() => setActiveTab('story')}>Story / Canon</button>
+        <button type="button" role="tab" aria-selected={activeTab === 'playback'} onClick={() => setActiveTab('playback')}>Playback</button>
         <button type="button" role="tab" aria-selected={activeTab === 'yoto'} onClick={() => setActiveTab('yoto')}>Yoto</button>
       </nav>
       {status && <p className="status" role="status">{status}</p>}
@@ -544,6 +546,8 @@ export function App() {
         </div>
       </section>
       </>}
+
+      {activeTab === 'playback' && <PlaybackLibrary />}
 
       {activeTab === 'yoto' && <>
       <section className="panel">

@@ -148,6 +148,16 @@ export async function getTranscript(takeId: number): Promise<Transcript> {
   return (await req(`/api/takes/${takeId}/transcript`)).json()
 }
 
+export async function fetchTakeAudio(takeId: number): Promise<Blob> {
+  const headers = new Headers()
+  const token = getUiToken()
+  if (token) headers.set('X-UI-Token', token)
+  const res = await fetch(`/api/takes/${takeId}/audio`, { headers })
+  if (res.status === 401) throw new Error('AUTH_REQUIRED')
+  if (!res.ok) throw new Error(await res.text())
+  return res.blob()
+}
+
 export async function requeueJob(jobId: number): Promise<Job> {
   return (await req(`/api/jobs/${jobId}/requeue`, { method: 'POST' })).json()
 }

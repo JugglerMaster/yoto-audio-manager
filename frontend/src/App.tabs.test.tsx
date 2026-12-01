@@ -77,6 +77,16 @@ describe('tabs', () => {
     })
   })
 
+  it('switches to Playback', async () => {
+    render(<App />)
+    await screen.findByText('Pending audio transcriptions')
+    fireEvent.click(screen.getByRole('tab', { name: 'Playback' }))
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Playback' })).toBeTruthy()
+      expect(screen.queryByText('Recent jobs')).toBeNull()
+    })
+  })
+
   it('switches to Yoto', async () => {
     render(<App />)
     await screen.findByText('Pending audio transcriptions')

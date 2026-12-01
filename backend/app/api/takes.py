@@ -2,6 +2,8 @@ import uuid
 from pathlib import Path
 from typing import Optional
 
+import mimetypes
+from fastapi.responses import FileResponse
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from sqlmodel import Session, select
 
@@ -151,3 +153,31 @@ def take_jobs(take_id: int, session: Session = Depends(get_session),
 ):
     jobs = session.exec(select(Job).where(Job.take_id == take_id).order_by(Job.created_at.desc())).all()
     return [serialize_job(j) for j in jobs]
+
+_AUDIO_CONTENT_TYPES = {
+    ".m4a": "audio/mp4",
+    ".mp4": "audio/mp4",
+    ".mp3": "audio/mpeg",
+    ".wav": "audio/wav",
+    ".aac": "audio/aac",
+    ".flac": "audio/flac",
+    ".ogg": "audio/ogg",
+    ".opus": "audio/ogg",
+    ".m4b": "audio/mp4",
+}
+
+
+@router.get("/{take_id}/audio")
+def take_audio(take_id: int, session: Session = Depends(get_session),
+    _ui: None = Depends(require_ui_auth),
+):
+    take = session.get(Take, take_id)
+    if not take:
+        raise HTTPException(status_code=404, detail="Take not found")
+    p = Path(take.source_path or "")
+    if not p.is_absolute():
+        p = (Path.cwd() / p).resolve()
+    if not p.exists():
+        raise HTTPException(status_code=404, detail=f"Audio not found: {p}")
+    content_type = _AUDIO_CONTENT_TYPES.get(p.suffix.lower()) or mimetypes.guess_type(p.name)[0]
+    return FileResponse(p, filename=p.name, media_type=content_type)

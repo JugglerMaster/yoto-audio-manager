@@ -10,10 +10,12 @@ Implemented slices:
 - Durable job queue with lease/heartbeat/progress logs/complete/fail
 - Remote-helper-friendly audio download endpoint: `GET /api/jobs/{id}/audio?lease_token=...`
 - Transcript storage (text + segments + FTS5 index) and take transcript endpoints
-- React UI: tabbed Home (pending audio/workers/jobs), Transcripts (finished-only library with hoverable story rows, original recorded date, title/date sorting, and reader), Story-Canon, and Yoto workspace; multi-file upload, job queue with single and queue-all-pending transcription plus automatic recovery of orphaned running jobs, full transcript reader (text/timestamps/search/copy/download); paginated tables with 10/50/100 rows (10 default)
+- React UI: tabbed Home (pending audio/workers/jobs), Transcripts (finished-only library with hoverable story rows, original recorded date, title/date sorting, and reader), Story-Canon, Playback, and Yoto workspace; multi-file upload, job queue with single and queue-all-pending transcription plus automatic recovery of orphaned running jobs, full transcript reader (text/timestamps/search/copy/download); paginated tables with 10/50/100 rows (10 default)
 - `yoto-helper` worker: `--mock` or real `faster-whisper` (if installed)
 - MCP Streamable HTTP server with read/analyze/staged-write tools
 - Saga/episode/segment/canon workspace (move a story/episode between sagas — segments follow, canon facts stay in the original saga) and staged suggestions
+- Playback tab: per-saga library of canon facts (play the take a fact sources) and stories with a queued 
+  audio player (Play/Pause, +5s/+15s time-jumps, seek bar, keyboard shortcuts); `GET /api/takes/{take_id}/audio`
 - Yoto MYO plan/auth/upload/transcode/create flow: agents stage only; UI approves and publishes
 - Docker Compose deployment for NAS
 
@@ -67,6 +69,16 @@ App: `http://192.168.1.33:8789` on the LAN, or `https://nasomv.tailc05f54.ts.net
 3. Helper downloads audio: `GET /api/jobs/{id}/audio?lease_token=...`
 4. Helper submits result: `POST /api/jobs/{id}/complete`
 5. NAS stores transcript text/segments and updates FTS.
+
+## Playback
+
+A self-contained "Playback" tab lets you check stories audio-first, organized by story/canon:
+
+- Saga selector (same pattern as the Story / Canon tab).
+- Canon facts for the saga (saga-level, read-only besides the play button): clicking a fact with a source take plays that take.
+- Stories (episodes) as cards with their take-backed segments, sorted by `order_index`, and a **Play story** button that plays the story's unique takes in order (one `<audio>` queue).
+- The player has Play/Pause, **+5s** and **+15s** time-jumps (not playback-speed changes), a seek bar, time display, and keyboard shortcuts (space / arrows).
+- Audio is served via `GET /api/takes/{take_id}/audio` (same header-token pattern as the rest of the UI) and loaded into an `<audio>` element via blob URLs, so tokens never end up in URLs.
 
 ### Helper
 
