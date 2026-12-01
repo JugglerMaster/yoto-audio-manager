@@ -4,7 +4,7 @@ import { PlaybackLibrary } from './PlaybackLibrary'
 import { UploadReview, type UploadDuplicate } from './UploadReview'
 import { Paginated } from './Paginated'
 import { stuckJobIds } from './lib/jobs'
-import { addSegment, approveYotoPublication, cancelJob, completeYotoDeviceAuth, createEpisode, createSaga, deleteEpisode, deleteTake, enqueueTranscription, getTranscript, getUiToken, getYotoAuthStatus, importPath, Job, listCanon, listEpisodes, listJobs, listSagas, listSegments, listSuggestions, listTakes, listWorkers, listYotoPublications, moveEpisode, proposeCanon, publishYotoPublication, requeueJob, setCanonStatus, setSuggestionStatus, setUiToken, setYotoRefreshToken, stageYotoPublication, startYotoDeviceAuth, Take, Transcript, updateEpisode, uploadFiles, CanonFact, Episode, Saga, StorySegment, Suggestion, Worker, YotoAuthStatus, YotoPublication } from './lib/api'
+import { addSegment, approveYotoPublication, cancelJob, completeYotoDeviceAuth, createEpisode, createSaga, deleteEpisode, deleteTake, enqueueTranscription, getEnvFileStatus, getTranscript, getUiToken, getYotoAuthStatus, importPath, Job, listCanon, listEpisodes, listJobs, listSagas, listSegments, listSuggestions, listTakes, listWorkers, listYotoPublications, moveEpisode, proposeCanon, publishYotoPublication, requeueJob, setCanonStatus, setSuggestionStatus, setUiToken, setYotoRefreshToken, stageYotoPublication, startYotoDeviceAuth, Take, Transcript, updateEpisode, uploadFiles, writeEnvFile, CanonFact, EnvFileStatus, Episode, Saga, StorySegment, Suggestion, Worker, YotoAuthStatus, YotoPublication } from './lib/api'
 
 function fmtDuration(seconds?: number | null) {
   if (!seconds && seconds !== 0) return '—'
@@ -36,6 +36,10 @@ export function App() {
   const [yotoDescription, setYotoDescription] = useState('')
   const [yotoTakeIds, setYotoTakeIds] = useState('')
   const [yotoRefreshToken, setYotoRefreshToken] = useState('')
+  const [envStatus, setEnvStatus] = useState<EnvFileStatus | null>(null)
+  const [envClientId, setEnvClientId] = useState('')
+  const [envClientSecret, setEnvClientSecret] = useState('')
+  const [envBusy, setEnvBusy] = useState(false)
   const [selected, setSelected] = useState<Take | null>(null)
   const [transcript, setTranscript] = useState<Transcript | null>(null)
   const [q, setQ] = useState('')
@@ -68,12 +72,12 @@ export function App() {
   async function refresh(query = q, sagaId: number | null | undefined = undefined, episodeId: number | null | undefined = undefined, keepSelection = false): Promise<boolean> {
     const gen = ++refreshGenRef.current
     try {
-      const [t, j, w, sg, sagaList, yAuth, yPubs] = await Promise.all([
+      const [t, j, w, sg, sagaList, yAuth, yPubs, envStatus] = await Promise.all([
         listTakes(query), listJobs(), listWorkers(), listSuggestions().catch(() => []), listSagas().catch(() => []),
-        getYotoAuthStatus().catch(() => null), listYotoPublications().catch(() => []),
+        getYotoAuthStatus().catch(() => null), listYotoPublications().catch(() => []), getEnvFileStatus().catch(() => null),
       ])
       if (gen !== refreshGenRef.current) return true // stale; discard everything (no side effects)
-      setTakes(t); setJobs(j); setWorkers(w); setSuggestions(sg); setSagas(sagaList); setYotoAuth(yAuth); setYotoPublications(yPubs); setNeedsAuth(false)
+      setTakes(t); setJobs(j); setWorkers(w); setSuggestions(sg); setSagas(sagaList); setYotoAuth(yAuth); setYotoPublications(yPubs); setEnvStatus(envStatus); setNeedsAuth(false)
 
       for (const id of [...autoRequeuedRef.current]) {
         const job = j.find(x => x.id === id)
@@ -603,6 +607,40 @@ export function App() {
       {activeTab === 'playback' && <PlaybackLibrary />}
 
       {activeTab === 'yoto' && <>
+      <section className="panel">
+        <div className="row between"><h2>Yoto configuration</h2><span className="mono">writes the server .env</span></div>
+        <div className="mono">
+          .env file: <strong>{envStatus?.absolute_path || '—'}</strong>
+          {envStatus?.exists ? ` (exists)` : ' (missing)'}
+        </div>
+        <div className="grid-2">
+          <div className="stack">
+            <h3>Credentials</h3>
+            <input type="password" value={envClientId} onChange={e => setEnvClientId(e.target.value)} placeholder="YOTO_CLIENT_ID" autoComplete="off" />
+            <input type="password" value={envClientSecret} onChange={e => setEnvClientSecret(e.target.value)} placeholder="YOTO_CLIENT_SECRET (optional)" autoComplete="off" />
+            <button disabled={envBusy || !envClientId.trim()} onClick={async () => {
+              setEnvBusy(true)
+              try {
+                const result = await writeEnvFile(envClientId.trim(), envClientSecret.trim())
+                setEnvClientId('')
+                setEnvClientSecret('')
+                setStatus(`${result.message}`)
+                await refreshCurrent()
+              } catch (e) { setStatus(String(e)) } finally { setEnvBusy(false) }
+            }}>{envBusy ? 'Writing…' : 'Write .env'}</button>
+            <p>{envStatus?.yoto_client_id_set ? 'Client ID configured.' : 'Client ID not configured.'}{envStatus?.yoto_client_secret_set ? ' · Secret configured.' : ''}</p>
+          </div>
+          <div className="stack">
+            <h3>Where to put it</h3>
+            <p>The file the server reads is your <strong>server-side <code>.env</code></strong> in the app directory — not the browser.</p>
+            <ul className="mono">
+              <li><strong>Local dev:</strong> <code>.env</code> in the repo root (the directory the server runs from)</li>
+              <li><strong>NAS (Docker Compose):</strong> <code>.env</code> in <code>/home/dadisc01/yoto-audio-manager/</code> (see DEPLOY.md)</li>
+            </ul>
+            <p className="mono">After writing, restart the server so the new values are picked up. The server never echoes the file contents back.</p>
+          </div>
+        </div>
+      </section>
       <section className="panel">
         <div className="row between"><h2>Yoto MYO publishing (human approval required)</h2><span className="mono">MCP stages only; UI publishes</span></div>
         <div className="grid-2">

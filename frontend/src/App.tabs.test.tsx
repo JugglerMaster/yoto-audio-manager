@@ -20,9 +20,30 @@ const transcript = {
   segments: [{ idx: 0, start: 0, end: 3, text: 'Once upon a time' }],
 }
 
-function authedFetch(url: string) {
+function authedFetch(url: string, init?: RequestInit) {
   let payload: unknown = []
-  if (url.startsWith('/api/yoto/auth/status')) {
+  if (url.startsWith('/api/setup/env-file')) {
+    if (init?.method === 'POST') {
+      payload = {
+        path: '.env',
+        absolute_path: '/home/dev/.env',
+        exists: true,
+        action: 'created',
+        yoto_client_id_set: true,
+        yoto_client_secret_set: false,
+        restart_required: true,
+        message: '.env written with YOTO_CLIENT_ID. Restart the server for changes to take effect.',
+      }
+    } else {
+      payload = {
+        path: '.env',
+        absolute_path: '/home/dev/.env',
+        exists: false,
+        yoto_client_id_set: false,
+        yoto_client_secret_set: false,
+      }
+    }
+  } else if (url.startsWith('/api/yoto/auth/status')) {
     payload = { client_id_configured: false, authenticated: false, access_token_expired: false, device_auth_pending: false }
   } else if (url.startsWith('/api/takes/1/transcript')) {
     payload = transcript
@@ -95,6 +116,22 @@ describe('tabs', () => {
       expect(screen.getByText(/Yoto MYO publishing/)).toBeTruthy()
       expect(screen.queryByText('Recent jobs')).toBeNull()
     })
+  })
+
+  it('shows the env file target and writes credentials', async () => {
+    render(<App />)
+    await screen.findByText('Pending audio transcriptions')
+    fireEvent.click(screen.getByRole('tab', { name: 'Yoto' }))
+    await screen.findByText('Yoto configuration')
+
+    expect(screen.getByText(/\.env file:/)).toBeTruthy()
+    expect(screen.getByText('/home/dev/.env')).toBeTruthy()
+    expect(screen.getByText('Client ID not configured.')).toBeTruthy()
+
+    fireEvent.change(screen.getByPlaceholderText('YOTO_CLIENT_ID'), { target: { value: 'test-client-id' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Write .env' }))
+    await screen.findByText(/Restart the server/)
+    expect((screen.getByPlaceholderText('YOTO_CLIENT_ID') as HTMLInputElement).value).toBe('')
   })
 })
 

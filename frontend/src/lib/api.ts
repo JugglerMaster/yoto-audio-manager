@@ -188,6 +188,32 @@ export async function moveEpisode(episodeId: number, sagaId: number, orderIndex?
   const body = orderIndex === undefined ? { saga_id: sagaId } : { saga_id: sagaId, order_index: orderIndex }
   return (await req(`/api/story/episodes/${episodeId}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).json()
 }
+
+export type EnvFileStatus = {
+  path: string
+  absolute_path: string
+  exists: boolean
+  yoto_client_id_set: boolean
+  yoto_client_secret_set: boolean
+}
+
+export type EnvFileWriteResult = {
+  path: string
+  absolute_path: string
+  exists: boolean
+  action: 'created' | 'updated'
+  yoto_client_id_set: boolean
+  yoto_client_secret_set: boolean
+  restart_required: boolean
+  message: string
+}
+
+export async function getEnvFileStatus(): Promise<EnvFileStatus> {
+  return (await req('/api/setup/env-file')).json()
+}
+export async function writeEnvFile(clientId: string, clientSecret: string): Promise<EnvFileWriteResult> {
+  return (await req('/api/setup/env-file', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ client_id: clientId, client_secret: clientSecret }) })).json()
+}
 export type EpisodeUpdate = {
   title?: string
   summary?: string

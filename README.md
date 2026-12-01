@@ -94,7 +94,7 @@ yoto-helper --nas-url http://192.168.1.33:8789 --token $HELPER_BEARER_TOKEN
 
 ## Yoto publishing workflow
 
-1. Configure `YOTO_CLIENT_ID` (and `YOTO_CLIENT_SECRET` for confidential clients).
+1. Configure `YOTO_CLIENT_ID` (and `YOTO_CLIENT_SECRET` for confidential clients) — the Yoto tab's **Yoto configuration** panel writes the server-side `.env` in place (`frontend/src/App.tsx` talks to `/api/setup/env-file`); restart the server for changes to take effect. See `.env.example`.
 2. In the UI, start device login or paste a refresh token.
 3. Stage a MYO plan from one or more take IDs (UI button or MCP `stage_yoto_publication`).
 4. A human approves the plan in the UI.

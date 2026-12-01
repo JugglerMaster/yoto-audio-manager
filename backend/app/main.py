@@ -10,6 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from app.api.jobs import router as jobs_router
 from app.api.story import router as story_router
 from app.api.suggestions import router as suggestions_router
+from app.api.setup import router as setup_router
 from app.api.takes import router as takes_router
 from app.api.workers import router as workers_router
 from app.api.yoto import router as yoto_router
@@ -43,6 +44,7 @@ app.include_router(workers_router)
 app.include_router(suggestions_router)
 app.include_router(story_router)
 app.include_router(yoto_router)
+app.include_router(setup_router)
 
 # MCP Streamable HTTP endpoint (FastMCP). Bearer auth required outside dev.
 
