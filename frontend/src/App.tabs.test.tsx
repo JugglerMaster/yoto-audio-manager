@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { App } from './App'
 
-const take = {
+const recording = {
   id: 1,
   title: 'Bunny',
   original_filename: 'bunny.m4a',
@@ -31,8 +31,9 @@ function authedFetch(url: string, init?: RequestInit) {
         action: 'created',
         yoto_client_id_set: true,
         yoto_client_secret_set: false,
-        restart_required: true,
-        message: '.env written with YOTO_CLIENT_ID. Restart the server for changes to take effect.',
+        yoto_redirect_uri_set: false,
+        restart_required: false,
+        message: '.env written with YOTO_CLIENT_ID. Changes are live now.',
       }
     } else {
       payload = {
@@ -41,14 +42,15 @@ function authedFetch(url: string, init?: RequestInit) {
         exists: false,
         yoto_client_id_set: false,
         yoto_client_secret_set: false,
+        yoto_redirect_uri_set: false,
       }
     }
   } else if (url.startsWith('/api/yoto/auth/status')) {
-    payload = { client_id_configured: false, authenticated: false, access_token_expired: false, device_auth_pending: false }
+    payload = { client_id_configured: false, redirect_uri_configured: false, authenticated: false, access_token_expired: false, pkce_login_pending: false }
   } else if (url.startsWith('/api/takes/1/transcript')) {
     payload = transcript
   } else if (url.startsWith('/api/takes')) {
-    payload = [take]
+    payload = [recording]
   }
   return Promise.resolve(new Response(JSON.stringify(payload), {
     status: 200,
@@ -81,7 +83,7 @@ describe('tabs', () => {
     await screen.findByText('Pending audio transcriptions')
     fireEvent.click(screen.getByRole('tab', { name: 'Transcripts' }))
     await screen.findByText('Transcript Library')
-    expect(screen.getByText('Select a take in the Transcript Library.')).toBeTruthy()
+    expect(screen.getByText('Select a recording in the Transcript Library.')).toBeTruthy()
 
     fireEvent.click(screen.getByText('Bunny'))
     await waitFor(() => expect(screen.getByText('Once upon a time')).toBeTruthy())
@@ -126,12 +128,16 @@ describe('tabs', () => {
 
     expect(screen.getByText(/\.env file:/)).toBeTruthy()
     expect(screen.getByText('/home/dev/.env')).toBeTruthy()
-    expect(screen.getByText('Client ID not configured.')).toBeTruthy()
+    expect(screen.getByText(/Client ID not configured/)).toBeTruthy()
 
     fireEvent.change(screen.getByPlaceholderText('YOTO_CLIENT_ID'), { target: { value: 'test-client-id' } })
+    fireEvent.change(screen.getByPlaceholderText('YOTO_REDIRECT_URI (https, registered in dashboard)'), { target: { value: 'https://callback.test/auth/callback' } })
     fireEvent.click(screen.getByRole('button', { name: 'Write .env' }))
-    await screen.findByText(/Restart the server/)
+    await screen.findByText(/Changes are live now/)
     expect((screen.getByPlaceholderText('YOTO_CLIENT_ID') as HTMLInputElement).value).toBe('')
+    expect((screen.getByPlaceholderText('YOTO_REDIRECT_URI (https, registered in dashboard)') as HTMLInputElement).value).toBe('')
+    const envCalls = vi.mocked(fetch).mock.calls.filter(c => String(c[0]).startsWith('/api/setup/env-file') && c[1]?.method === 'POST')
+    expect(JSON.parse(String(envCalls[0][1]?.body)).redirect_uri).toBe('https://callback.test/auth/callback')
   })
 })
 
@@ -152,7 +158,7 @@ describe('story tab', () => {
       return Promise.resolve(new Response(JSON.stringify({ episode_id: 1, segments_deleted: 1 }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
     }
     if (url.startsWith('/api/yoto/auth/status')) {
-      return Promise.resolve(new Response(JSON.stringify({ client_id_configured: false, authenticated: false, access_token_expired: false, device_auth_pending: false }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+      return Promise.resolve(new Response(JSON.stringify({ client_id_configured: false, redirect_uri_configured: false, authenticated: false, access_token_expired: false, pkce_login_pending: false }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
     }
     if (url.startsWith('/api/yoto/publications')) return Promise.resolve(new Response('[]', { status: 200, headers: { 'Content-Type': 'application/json' } }))
     if (url.startsWith('/api/takes')) return Promise.resolve(new Response('[]', { status: 200, headers: { 'Content-Type': 'application/json' } }))

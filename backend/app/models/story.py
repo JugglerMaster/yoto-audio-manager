@@ -65,3 +65,13 @@ class CanonFactEvent(SQLModel, table=True):
     actor: str = Field(default="human")
     note: str = ""
     created_at: datetime = Field(default_factory=utcnow)
+
+
+class EpisodeRecording(SQLModel, table=True):
+    """Recordings linked directly to a story (episode), independent of segments."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    episode_id: int = Field(index=True, foreign_key="episode.id")
+    take_id: int = Field(index=True, foreign_key="take.id")
+    order_index: int = Field(default=0, index=True)
+    created_at: datetime = Field(default_factory=utcnow)

@@ -83,3 +83,11 @@ details.mono pre { white-space: pre-wrap; margin: 6px 0 0; }
 .play-btn { min-width: 96px; }
 .player-scrubber { width: 100%; margin-top: 8px; accent-color: #2563eb; }
 .play-btn-active { background: #1d4ed8; }
+
+/* Schedules tab */
+.check { display: flex; align-items: center; gap: 8px; font-weight: 400; }
+.check input[type="checkbox"] { width: 16px; height: 16px; flex: none; }
+button.secondary { background: #f3f4f6; color: #1f2937; border: 1px solid #d1d5db; }
+button.danger { background: #fee2e2; color: #991b1b; border: 1px solid #fecaca; }
+label { display: flex; flex-direction: column; gap: 4px; font-weight: 600; font-size: 13px; color: #374151; }
+label strong { font-weight: 600; }

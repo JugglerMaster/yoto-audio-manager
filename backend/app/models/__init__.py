@@ -4,7 +4,8 @@ from app.models.suggestion import Suggestion
 from app.models.take import Take
 from app.models.transcript import TranscriptSegment
 from app.models.worker import Worker
-from app.models.yoto import YotoDeviceAuth, YotoPublication, YotoToken
+from app.models.yoto import YotoPkceAuth, YotoPublication, YotoToken
+from app.models.schedule import Schedule, ScheduleRun
 
 __all__ = [
     "CanonFact",
@@ -17,7 +18,9 @@ __all__ = [
     "Take",
     "TranscriptSegment",
     "Worker",
-    "YotoDeviceAuth",
+    "YotoPkceAuth",
     "YotoPublication",
     "YotoToken",
+    "Schedule",
+    "ScheduleRun",
 ]

@@ -14,7 +14,7 @@ Implemented slices:
 - `yoto-helper` worker: `--mock` or real `faster-whisper` (if installed)
 - MCP Streamable HTTP server with read/analyze/staged-write tools
 - Saga/episode/segment/canon workspace (rename/edit/delete an episode — segments cascade on delete, canon facts stay in the saga; move a story/episode between sagas) and staged suggestions
-- Playback tab: per-saga library of canon facts (play the take a fact sources) and stories with a queued 
+- Playback tab: per-saga library of canon facts (play the recording a fact sources) and stories with a queued 
   audio player (Play/Pause, +5s/+15s time-jumps, seek bar, keyboard shortcuts); `GET /api/takes/{take_id}/audio`
 - Yoto MYO plan/auth/upload/transcode/create flow: agents stage only; UI approves and publishes
 - Docker Compose deployment for NAS
@@ -48,8 +48,9 @@ npm run dev
 ## Docker (NAS / nasomv)
 
 ```bash
-cp .env.example .env
-# edit ALLOW_ORIGINS, tokens, etc.
+# config/.env (bind-mounted into the container so the UI can replace it atomically)
+mkdir -p config && cp .env.example config/.env
+# edit ALLOW_ORIGINS, tokens, YOTO_CLIENT_ID, etc.
 docker compose up -d --build
 ```
 
@@ -60,11 +61,11 @@ App: `http://192.168.1.33:8789` on the LAN, or `https://nasomv.tailc05f54.ts.net
 - UI: import by NAS-visible path or upload a file.
 - API: `POST /api/takes/import-path?path=/path/to/folder`
 - Supported: `.m4a,.mp3,.wav,.aac,.flac,.ogg,.opus`
-- Originals copied to `data/audio/` by default. Every uploaded file gets its own take; byte-identical files reuse the stored audio and are marked `duplicate_of` instead of being silently dropped. A post-upload review panel lets you keep or delete each flagged copy; originals cannot be deleted there.
+- Originals copied to `data/audio/` by default. Every uploaded file gets its own recording; byte-identical files reuse the stored audio and are marked `duplicate_of` instead of being silently dropped. A post-upload review panel lets you keep or delete each flagged copy; originals cannot be deleted there.
 
 ## Transcription flow
 
-1. Enqueue: UI button or `POST /api/jobs/transcribe` with `{"take_ids":[1]}`
+1. Enqueue: UI button or `POST /api/jobs/transcribe` with `{"take_ids":[1]}` (internal API name unchanged)
 2. Helper claims job: `POST /api/jobs/claim`
 3. Helper downloads audio: `GET /api/jobs/{id}/audio?lease_token=...`
 4. Helper submits result: `POST /api/jobs/{id}/complete`
@@ -75,8 +76,8 @@ App: `http://192.168.1.33:8789` on the LAN, or `https://nasomv.tailc05f54.ts.net
 A self-contained "Playback" tab lets you check stories audio-first, organized by story/canon:
 
 - Saga selector (same pattern as the Story / Canon tab).
-- Canon facts for the saga (saga-level, read-only besides the play button): clicking a fact with a source take plays that take.
-- Stories (episodes) as cards with their take-backed segments, sorted by `order_index`, and a **Play story** button that plays the story's unique takes in order (one `<audio>` queue).
+- Canon facts for the saga (saga-level, read-only besides the play button): clicking a fact with a source recording plays that recording.
+- Stories (episodes) as cards with their recordings, sorted by `order_index`, and a **Play story** button that plays the story's recordings in order (one `<audio>` queue). Recordings are linked directly to the story (independent of segments) via `GET/POST/DELETE /api/story/episodes/{episode_id}/recordings`; a card also lists which recordings are not yet linked and offers a select to add one.
 - The player has Play/Pause, **+5s** and **+15s** time-jumps (not playback-speed changes), a seek bar, time display, and keyboard shortcuts (space / arrows).
 - Audio is served via `GET /api/takes/{take_id}/audio` (same header-token pattern as the rest of the UI) and loaded into an `<audio>` element via blob URLs, so tokens never end up in URLs.
 
@@ -94,9 +95,10 @@ yoto-helper --nas-url http://192.168.1.33:8789 --token $HELPER_BEARER_TOKEN
 
 ## Yoto publishing workflow
 
-1. Configure `YOTO_CLIENT_ID` (and `YOTO_CLIENT_SECRET` for confidential clients) — the Yoto tab's **Yoto configuration** panel writes the server-side `.env` in place (`frontend/src/App.tsx` talks to `/api/setup/env-file`); restart the server for changes to take effect. See `.env.example`.
-2. In the UI, start device login or paste a refresh token.
-3. Stage a MYO plan from one or more take IDs (UI button or MCP `stage_yoto_publication`).
+1. Configure a **public client** via browser-based PKCE — this app uses no secret (public client; the dashboard shows Client Secret as “not in use with public clients”). Add `YOTO_CLIENT_ID` and `YOTO_REDIRECT_URI` — the Yoto tab's **Yoto configuration** panel writes the server-side env file in place (`frontend/src/App.tsx` talks to `/api/setup/env-file`); the running server (and its MCP tools) pick up the new values immediately — no restart needed. Required scopes in the dashboard: `user:content:manage` and `offline_access` (`family:library:view`, `user:content:view` and `user:icons:manage` are auto-included). See `.env.example`.
+   - The callback URL in `YOTO_REDIRECT_URI` must be an HTTPS URL that is registered in the Yoto dashboard's allowed-callback list. Example: `https://nasomv.tailc05f54.ts.net/auth/callback`.
+2. In the UI, click **Start Yoto login** — the browser redirects to Yoto and back to `/auth/callback`. Alternatively paste a refresh token in the Yoto tab.
+3. Stage a MYO plan from one or more recording IDs (UI button or MCP `stage_yoto_publication`).
 4. A human approves the plan in the UI.
 5. The UI publishes: request upload URL, upload original audio, poll transcode, create content card.
 

@@ -1,9 +1,15 @@
 from pathlib import Path
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# In the Docker deployment the .env is served from a bind-mounted config directory
+# (config/.env -> /app/config/.env); the app writes it via the UI in place, atomically.
+# Local dev keeps the plain .env at the repo root.
+_ENV_FILE = "config/.env" if Path("config/.env").exists() else ".env"
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+    model_config = SettingsConfigDict(env_file=_ENV_FILE, env_file_encoding="utf-8", extra="ignore")
 
     app_host: str = "0.0.0.0"
     app_port: int = 8000
@@ -25,11 +31,12 @@ class Settings(BaseSettings):
 
     yoto_client_id: str = ""
     yoto_client_secret: str = ""
-    yoto_redirect_uri: str = "http://127.0.0.1:8787/callback"
+    # Browser-based PKCE callback URL (must be HTTPS and registered in the Yoto dashboard).
+    yoto_redirect_uri: str = ""
     yoto_login_base: str = "https://login.yotoplay.com"
     yoto_api_base: str = "https://api.yotoplay.com"
     yoto_audience: str = "https://api.yotoplay.com"
-    yoto_scope: str = "user:content:manage offline_access"
+    yoto_scope: str = "user:content:manage offline_access family:devices:view family:devices:control family:devices:manage"
     yoto_transcode_timeout_seconds: int = 120
     yoto_transcode_poll_seconds: float = 1.0
 

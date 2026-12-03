@@ -7,13 +7,12 @@ from app.db import get_session
 from app.services.yoto import (
     approve_publication,
     auth_status,
-    complete_device_auth,
     create_publication_plan,
     list_publications,
     publish_publication,
     serialize_publication,
     set_refresh_token,
-    start_device_auth,
+    start_pkce_auth,
 )
 from app.services.yoto_client import YotoError
 
@@ -43,20 +42,12 @@ def yoto_auth_status(session: Session = Depends(get_session), _ui: None = Depend
     return auth_status(session)
 
 
-@router.post("/auth/device/start")
-def yoto_device_start(session: Session = Depends(get_session), _ui: None = Depends(require_ui_auth)):
+@router.post("/auth/pkce/start")
+def yoto_pkce_start(session: Session = Depends(get_session), _ui: None = Depends(require_ui_auth)):
     try:
-        return start_device_auth(session)
+        return start_pkce_auth(session)
     except YotoError as exc:
         raise _bad_request(exc)
-
-
-@router.post("/auth/device/complete")
-def yoto_device_complete(session: Session = Depends(get_session), _ui: None = Depends(require_ui_auth)):
-    try:
-        return complete_device_auth(session)
-    except YotoError as exc:
-        raise HTTPException(status_code=409, detail=str(exc))
 
 
 @router.post("/auth/refresh-token")

@@ -1,7 +1,7 @@
 """Small Yoto API client.
 
 Only the endpoints needed by this project are implemented:
-- OAuth device-code initiation/token exchange and refresh-token exchange
+- OAuth browser-based PKCE code exchange and refresh-token exchange
 - MYO audio upload, transcode polling, and content creation
 
 All network calls are injectable via ``httpx.Client`` so tests use ``httpx.MockTransport``
@@ -80,28 +80,16 @@ class YotoClient:
         self._client = client or httpx.Client(timeout=30.0)
         self._sleep = sleep_fn
 
-    def start_device_auth(self, client_id: str, scope: str, audience: str) -> dict:
+    def exchange_code(self, client_id: str, code: str, code_verifier: str, redirect_uri: str) -> TokenResult:
         data = {
+            "grant_type": "authorization_code",
+            "code": code,
             "client_id": client_id,
-            "scope": scope,
-            "audience": audience,
+            "code_verifier": code_verifier,
+            "redirect_uri": redirect_uri,
         }
-        response = self._client.post(f"{self.login_base}/oauth/device/code", data=data)
-        body = _json_or_error(response, "Yoto device auth")
-        if not body.get("device_code") or not body.get("user_code"):
-            raise YotoAuthError("Yoto device auth response missing device_code/user_code")
-        return body
-
-    def exchange_device_code(self, client_id: str, device_code: str, client_secret: str = "") -> TokenResult:
-        data = {
-            "grant_type": "urn:ietf:params:oauth:grant-type:device_code",
-            "device_code": device_code,
-            "client_id": client_id,
-        }
-        if client_secret:
-            data["client_secret"] = client_secret
         response = self._client.post(f"{self.login_base}/oauth/token", data=data)
-        return self._token_from_response(response, "Yoto device token")
+        return self._token_from_response(response, "Yoto authorization code token")
 
     def refresh_access_token(self, client_id: str, refresh_token: str, client_secret: str = "") -> TokenResult:
         data = {
@@ -185,6 +173,51 @@ class YotoClient:
                 return transcode
             self._sleep(poll_seconds)
         raise YotoTranscodeTimeout(f"Yoto transcode timed out for {upload_id}: {last_body}")
+
+    def auth_headers(self, access_token: str) -> dict:
+        return {"Authorization": f"Bearer {access_token}", "Accept": "application/json"}
+
+    def list_devices(self, access_token: str) -> list[dict]:
+        """List the devices in the user's family."""
+        response = self._client.get(
+            f"{self.api_base}/device-v2/devices/mine",
+            headers=self.auth_headers(access_token),
+        )
+        body = _json_or_error(response, "Yoto devices")
+        return body.get("devices") or []
+
+    def get_device_config(self, access_token: str, device_id: str) -> dict:
+        """Return the full device config payload (device + config + shortcuts)."""
+        response = self._client.get(
+            f"{self.api_base}/device-v2/{device_id}/config",
+            headers=self.auth_headers(access_token),
+        )
+        body = _json_or_error(response, "Yoto device config")
+        return body.get("config") or body.get("device", {}).get("config") or {}
+
+    def update_device_config(self, access_token: str, device_id: str, config_body: dict) -> dict:
+        """Sparse update: only the fields in config_body are sent (never empty values)."""
+        response = self._client.put(
+            f"{self.api_base}/device-v2/{device_id}/config",
+            headers={
+                **self.auth_headers(access_token),
+                "Content-Type": "application/json",
+            },
+            json={"config": config_body},
+        )
+        return _json_or_error(response, "Yoto device config update")
+
+    def send_device_command(self, access_token: str, device_id: str, command: str, body: Optional[dict] = None) -> dict:
+        """Send a device-v2 command (e.g. "volume/set") with an optional JSON body."""
+        response = self._client.post(
+            f"{self.api_base}/device-v2/{device_id}/command/{command}",
+            headers={
+                **self.auth_headers(access_token),
+                "Content-Type": "application/json",
+            },
+            json=body or {},
+        )
+        return _json_or_error(response, f"Yoto command {command}")
 
     def create_content(self, access_token: str, content: dict) -> dict:
         response = self._client.post(

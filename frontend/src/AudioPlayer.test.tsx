@@ -3,8 +3,8 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { AudioPlayer } from './AudioPlayer'
 
 const queue = [
-  { id: 1, title: 'Take one' },
-  { id: 2, title: 'Take two' },
+  { id: 1, title: 'Recording one' },
+  { id: 2, title: 'Recording two' },
 ]
 
 function audioElement() {
@@ -32,7 +32,7 @@ describe('AudioPlayer', () => {
     vi.restoreAllMocks()
   })
 
-  it('plays the first take and toggles play/pause', async () => {
+  it('plays the first recording and toggles play/pause', async () => {
     render(<AudioPlayer queue={queue} />)
 
     const playBtn = await screen.findByRole('button', { name: 'Play' })
@@ -68,22 +68,22 @@ describe('AudioPlayer', () => {
     expect(screen.getByText(/0:20/)).toBeTruthy()
   })
 
-  it('advances to the next queued take when the current one ends', async () => {
+  it('advances to the next queued recording when the current one ends', async () => {
     render(<AudioPlayer queue={queue} onEnded={() => {}} />)
 
-    await screen.findByText('Take one')
+    await screen.findByText('Recording one')
     fireEvent(audioElement(), new Event('ended'))
-    await waitFor(() => expect(screen.getByText('Take two')).toBeTruthy())
-    screen.getByText(/Take 2 of 2/)
+    await waitFor(() => expect(screen.getByText('Recording two')).toBeTruthy())
+    screen.getByText(/Recording 2 of 2/)
   })
 
   it('stops at the end of the queue', async () => {
     const onEnded = vi.fn()
     render(<AudioPlayer queue={queue} onEnded={onEnded} />)
 
-    await screen.findByText('Take one')
+    await screen.findByText('Recording one')
     fireEvent(audioElement(), new Event('ended'))
-    await waitFor(() => expect(screen.getByText('Take two')).toBeTruthy())
+    await waitFor(() => expect(screen.getByText('Recording two')).toBeTruthy())
     fireEvent(audioElement(), new Event('ended'))
     await waitFor(() => expect(onEnded).toHaveBeenCalled())
   })

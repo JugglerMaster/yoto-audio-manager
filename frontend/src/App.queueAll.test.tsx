@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { App } from './App'
 
-const pendingTakes = [
+const pendingRecordings = [
   {
     id: 11,
     title: 'First pending story',
@@ -38,9 +38,9 @@ function mockFetch() {
       })
     }
     let payload: unknown = []
-    if (url.startsWith('/api/takes')) payload = pendingTakes
+    if (url.startsWith('/api/takes')) payload = pendingRecordings
     if (url.startsWith('/api/yoto/auth/status')) {
-      payload = { client_id_configured: false, authenticated: false, access_token_expired: false, device_auth_pending: false }
+      payload = { client_id_configured: false, redirect_uri_configured: false, authenticated: false, access_token_expired: false, pkce_login_pending: false }
     }
     return new Response(JSON.stringify(payload), {
       status: 200,
@@ -61,7 +61,7 @@ describe('queue all pending transcription', () => {
     vi.unstubAllGlobals()
   })
 
-  it('sends every pending take id in one request', async () => {
+  it('sends every pending recording id in one request', async () => {
     const calls = mockFetch()
     render(<App />)
     await screen.findByText('Pending audio transcriptions')

@@ -24,9 +24,9 @@ export function UploadReview({
         <h2>Upload review — {items.length} byte-identical cop{items.length === 1 ? 'y' : 'ies'}</h2>
         <button type="button" disabled={busy} onClick={onDeleteAll}>Delete all remaining</button>
       </div>
-      <p className="mono">Each file was kept as its own take. Choose which copies to remove; originals are protected.</p>
+      <p className="mono">Each file was kept as its own recording. Choose which copies to remove; originals are protected.</p>
       <table>
-        <thead><tr><th>Filename</th><th>New take</th><th>Matches</th><th>Decision</th></tr></thead>
+        <thead><tr><th>Filename</th><th>New recording</th><th>Matches</th><th>Decision</th></tr></thead>
         <tbody>
           {items.map(item => (
             <tr key={item.take_id}>

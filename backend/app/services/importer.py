@@ -132,6 +132,20 @@ def import_file(
     session.add(take)
     session.commit()
     session.refresh(take)
+
+    # Auto-link the new recording to a story that already exists with the
+    # same title, so the Playback tab can play it right away. No selection is
+    # needed at import time.
+    from app.models.story import Episode
+    from app.services.story import add_episode_recording
+
+    episode = session.exec(select(Episode).where(Episode.title == take.title)).first()
+    if episode:
+        try:
+            add_episode_recording(session, episode.id, take.id)
+        except ValueError:
+            pass  # already linked
+
     return take, duplicate_of is None
 
 

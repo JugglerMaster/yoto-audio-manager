@@ -1,10 +1,11 @@
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react'
 import { TranscriptReader, formatRecordedAt } from './TranscriptReader'
 import { PlaybackLibrary } from './PlaybackLibrary'
+import { Schedules } from './Schedules'
 import { UploadReview, type UploadDuplicate } from './UploadReview'
 import { Paginated } from './Paginated'
 import { stuckJobIds } from './lib/jobs'
-import { addSegment, approveYotoPublication, cancelJob, completeYotoDeviceAuth, createEpisode, createSaga, deleteEpisode, deleteTake, enqueueTranscription, getEnvFileStatus, getTranscript, getUiToken, getYotoAuthStatus, importPath, Job, listCanon, listEpisodes, listJobs, listSagas, listSegments, listSuggestions, listTakes, listWorkers, listYotoPublications, moveEpisode, proposeCanon, publishYotoPublication, requeueJob, setCanonStatus, setSuggestionStatus, setUiToken, setYotoRefreshToken, stageYotoPublication, startYotoDeviceAuth, Take, Transcript, updateEpisode, uploadFiles, writeEnvFile, CanonFact, EnvFileStatus, Episode, Saga, StorySegment, Suggestion, Worker, YotoAuthStatus, YotoPublication } from './lib/api'
+import { addSegment, approveYotoPublication, cancelJob, createEpisode, createSaga, deleteEpisode, deleteRecording, enqueueTranscriptions, getEnvFileStatus, getTranscriptRecording, getUiToken, getYotoAuthStatus, importPath, Job, listCanon, listEpisodes, listJobs, listSagas, listSegments, listSuggestions, listRecordings, listWorkers, listYotoPublications, moveEpisode, proposeCanon, publishYotoPublication, requeueJob, setCanonStatus, setSuggestionStatus, setUiToken, setYotoRefreshToken, stageYotoPublication, startYotoPkceLogin, Recording, Transcript, updateEpisode, uploadFiles, writeEnvFile, CanonFact, EnvFileStatus, Episode, Saga, StorySegment, Suggestion, Worker, YotoAuthStatus, YotoPublication } from './lib/api'
 
 function fmtDuration(seconds?: number | null) {
   if (!seconds && seconds !== 0) return '—'
@@ -14,7 +15,7 @@ function fmtDuration(seconds?: number | null) {
 }
 
 export function App() {
-  const [takes, setTakes] = useState<Take[]>([])
+  const [recordings, setRecordings] = useState<Recording[]>([])
   const [jobs, setJobs] = useState<Job[]>([])
   const [workers, setWorkers] = useState<Worker[]>([])
   const [suggestions, setSuggestions] = useState<Suggestion[]>([])
@@ -34,13 +35,13 @@ export function App() {
   const [yotoPublications, setYotoPublications] = useState<YotoPublication[]>([])
   const [yotoTitle, setYotoTitle] = useState('')
   const [yotoDescription, setYotoDescription] = useState('')
-  const [yotoTakeIds, setYotoTakeIds] = useState('')
+  const [yotoRecordingIds, setYotoRecordingIds] = useState('')
   const [yotoRefreshToken, setYotoRefreshToken] = useState('')
   const [envStatus, setEnvStatus] = useState<EnvFileStatus | null>(null)
   const [envClientId, setEnvClientId] = useState('')
-  const [envClientSecret, setEnvClientSecret] = useState('')
+  const [envRedirectUri, setEnvRedirectUri] = useState('')
   const [envBusy, setEnvBusy] = useState(false)
-  const [selected, setSelected] = useState<Take | null>(null)
+  const [selected, setSelected] = useState<Recording | null>(null)
   const [transcript, setTranscript] = useState<Transcript | null>(null)
   const [q, setQ] = useState('')
   const [librarySort, setLibrarySort] = useState<{ key: 'title' | 'recorded_at'; dir: 'asc' | 'desc' }>({ key: 'title', dir: 'asc' })
@@ -51,7 +52,7 @@ export function App() {
   const autoRequeuedRef = useRef<Set<number>>(new Set())
   const refreshGenRef = useRef(0)
   const autoRequeueBusyRef = useRef(false)
-  const [activeTab, setActiveTab] = useState<'home' | 'transcripts' | 'story' | 'playback' | 'yoto'>('home')
+  const [activeTab, setActiveTab] = useState<'home' | 'transcripts' | 'story' | 'playback' | 'yoto' | 'schedules'>('home')
   const [needsAuth, setNeedsAuth] = useState(false)
   const [signingIn, setSigningIn] = useState(false)
   const [tokenInput, setTokenInput] = useState(getUiToken())
@@ -73,11 +74,11 @@ export function App() {
     const gen = ++refreshGenRef.current
     try {
       const [t, j, w, sg, sagaList, yAuth, yPubs, envStatus] = await Promise.all([
-        listTakes(query), listJobs(), listWorkers(), listSuggestions().catch(() => []), listSagas().catch(() => []),
+        listRecordings(query), listJobs(), listWorkers(), listSuggestions().catch(() => []), listSagas().catch(() => []),
         getYotoAuthStatus().catch(() => null), listYotoPublications().catch(() => []), getEnvFileStatus().catch(() => null),
       ])
       if (gen !== refreshGenRef.current) return true // stale; discard everything (no side effects)
-      setTakes(t); setJobs(j); setWorkers(w); setSuggestions(sg); setSagas(sagaList); setYotoAuth(yAuth); setYotoPublications(yPubs); setEnvStatus(envStatus); setNeedsAuth(false)
+      setRecordings(t); setJobs(j); setWorkers(w); setSuggestions(sg); setSagas(sagaList); setYotoAuth(yAuth); setYotoPublications(yPubs); setEnvStatus(envStatus); setNeedsAuth(false)
 
       for (const id of [...autoRequeuedRef.current]) {
         const job = j.find(x => x.id === id)
@@ -122,7 +123,7 @@ export function App() {
       if (selected) {
         const next = t.find(x => x.id === selected.id) || null
         setSelected(next)
-        if (next) setTranscript(await getTranscript(next.id).catch(() => null))
+        if (next) setTranscript(await getTranscriptRecording(next.id).catch(() => null))
       }
       return true
     } catch (e: any) {
@@ -136,6 +137,24 @@ export function App() {
   const refreshCurrent = () => refresh(q, selectedSagaId, selectedEpisodeId)
 
   useEffect(() => { refresh('').catch(e => setStatus(String(e))) }, [])
+
+  // After the Yoto PKCE browser sign-in, the server redirects the browser back to
+  // /?yoto_login=success|error. Capture it, clear the params, and refresh state.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    const outcome = params.get('yoto_login')
+    if (!outcome) return
+    window.history.replaceState(null, '', window.location.pathname)
+    if (outcome === 'success') {
+      setStatus('Yoto sign-in complete')
+      refreshCurrent().catch(() => {})
+    } else {
+      const reason = params.get('reason')
+      setStatus(`Yoto sign-in failed${reason ? `: ${reason}` : ''}`)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
   useEffect(() => {
     const id = setInterval(() => { refresh(qRef.current, undefined, undefined, true).catch(() => {}) }, 5000)
     return () => clearInterval(id)
@@ -168,45 +187,45 @@ export function App() {
       const unique = result.imported_count - result.duplicate_count
       setStatus(`Uploaded ${files.length}: ${unique} unique, ${result.duplicate_count} byte-identical copies kept with their own names, errors ${result.error_count}`)
       const duplicates = (result.results || [])
-        .filter((r: any) => r.take && !r.created)
-        .map((r: any) => ({ take_id: r.take.id, filename: r.filename, duplicate_of: r.take.duplicate_of }))
+        .filter((r: any) => r.recording && !r.created)
+        .map((r: any) => ({ take_id: r.recording.id, filename: r.filename, duplicate_of: r.recording.duplicate_of }))
       setUploadReview(duplicates)
       await refreshCurrent()
     } catch (err) { setStatus(String(err)) }
     finally { setBusy(false); e.target.value = '' }
   }
 
-  async function onTranscribe(take: Take) {
-    setBusy(true); setStatus(`Enqueueing transcription for ${take.title}...`)
+  async function onTranscribe(recording: Recording) {
+    setBusy(true); setStatus(`Enqueueing transcription for ${recording.title}...`)
     try {
-      await enqueueTranscription([take.id])
-      setStatus(`Queued transcription for ${take.title}`)
+      await enqueueTranscriptions([recording.id])
+      setStatus(`Queued transcription for ${recording.title}`)
       await refreshCurrent()
     } catch (err) { setStatus(String(err)) }
     finally { setBusy(false) }
   }
 
   async function onQueueAllPending() {
-    const ids = pendingTakes.map(t => t.id)
+    const ids = pendingRecordings.map(t => t.id)
     if (!ids.length) return
     setBusy(true); setStatus(`Enqueueing transcription for ${ids.length} pending file(s)...`)
     try {
-      const result = await enqueueTranscription(ids)
+      const result = await enqueueTranscriptions(ids)
       setStatus(`Queued ${result?.count ?? ids.length} transcription job(s)`)
       await refreshCurrent()
     } catch (err) { setStatus(String(err)) }
     finally { setBusy(false) }
   }
 
-  async function onSelect(take: Take, openTab = false) {
+  async function onSelect(recording: Recording, openTab = false) {
     if (openTab) setActiveTab('transcripts')
-    setSelected(take)
+    setSelected(recording)
     setTranscript(null)
-    setTranscript(await getTranscript(take.id).catch(() => null))
+    setTranscript(await getTranscriptRecording(recording.id).catch(() => null))
   }
 
-  const pendingTakes = takes.filter(t => t.transcript_status !== 'done')
-  const finishedTakes = takes.filter(t => t.transcript_status === 'done')
+  const pendingRecordings = recordings.filter(t => t.transcript_status !== 'done')
+  const finishedRecordings = recordings.filter(t => t.transcript_status === 'done')
 
   function toggleLibrarySort(key: 'title' | 'recorded_at') {
     setLibrarySort(current => current.key === key
@@ -214,9 +233,9 @@ export function App() {
       : { key, dir: key === 'recorded_at' ? 'desc' : 'asc' })
   }
 
-  const sortedFinishedTakes = useMemo(() => {
+  const sortedFinishedRecordings = useMemo(() => {
     const factor = librarySort.dir === 'asc' ? 1 : -1
-    return [...finishedTakes].sort((a, b) => {
+    return [...finishedRecordings].sort((a, b) => {
       if (librarySort.key === 'title') {
         return a.title.localeCompare(b.title, undefined, { sensitivity: 'base', numeric: true }) * factor
       }
@@ -229,7 +248,7 @@ export function App() {
       if (!bValid) return -1
       return (at - bt) * factor
     })
-  }, [finishedTakes, librarySort])
+  }, [finishedRecordings, librarySort])
 
   function sortIndicator(key: 'title' | 'recorded_at') {
     return librarySort.key === key ? (librarySort.dir === 'asc' ? ' ↑' : ' ↓') : ''
@@ -288,21 +307,21 @@ export function App() {
     finally { setBusy(false) }
   }
 
-  async function removeDuplicate(takeId: number) {
+  async function removeDuplicate(recordingId: number) {
     setBusy(true)
     try {
-      await deleteTake(takeId)
-      setUploadReview(prev => prev.filter(item => item.take_id !== takeId))
+      await deleteRecording(recordingId)
+      setUploadReview(prev => prev.filter(item => item.take_id !== recordingId))
       await refreshCurrent()
     } catch (err) { setStatus(String(err)) }
     finally { setBusy(false) }
   }
 
   async function removeAllDuplicates() {
-    if (!window.confirm(`Delete ${uploadReview.length} flagged duplicate takes? Originals are not affected.`)) return
+    if (!window.confirm(`Delete ${uploadReview.length} flagged duplicate recordings? Originals are not affected.`)) return
     setBusy(true)
     try {
-      for (const item of uploadReview) await deleteTake(item.take_id)
+      for (const item of uploadReview) await deleteRecording(item.take_id)
       setUploadReview([])
       await refreshCurrent()
     } catch (err) { setStatus(String(err)) }
@@ -334,13 +353,14 @@ export function App() {
         <button type="button" role="tab" aria-selected={activeTab === 'story'} onClick={() => setActiveTab('story')}>Story / Canon</button>
         <button type="button" role="tab" aria-selected={activeTab === 'playback'} onClick={() => setActiveTab('playback')}>Playback</button>
         <button type="button" role="tab" aria-selected={activeTab === 'yoto'} onClick={() => setActiveTab('yoto')}>Yoto</button>
+        <button type="button" role="tab" aria-selected={activeTab === 'schedules'} onClick={() => setActiveTab('schedules')}>Schedules</button>
       </nav>
       {status && <p className="status" role="status">{status}</p>}
       <UploadReview
         items={uploadReview}
         busy={busy}
         onDelete={removeDuplicate}
-        onKeep={takeId => setUploadReview(prev => prev.filter(item => item.take_id !== takeId))}
+        onKeep={recordingId => setUploadReview(prev => prev.filter(item => item.take_id !== recordingId))}
         onDeleteAll={removeAllDuplicates}
       />
 
@@ -361,7 +381,7 @@ export function App() {
 
       <section className="panel">
         <form onSubmit={onSearch} className="row">
-          <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search takes..." />
+          <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search recordings..." />
           <button type="submit">Search</button>
           <button type="button" onClick={() => { setQ(''); refreshCurrent() }}>Clear</button>
         </form>
@@ -372,11 +392,11 @@ export function App() {
           <div className="row between">
             <h2>Pending audio transcriptions</h2>
             <div className="row">
-              <span className="mono">{pendingTakes.length} pending</span>
-              <button disabled={busy || pendingTakes.length === 0} onClick={onQueueAllPending}>Queue all pending</button>
+              <span className="mono">{pendingRecordings.length} pending</span>
+              <button disabled={busy || pendingRecordings.length === 0} onClick={onQueueAllPending}>Queue all pending</button>
             </div>
           </div>
-          <Paginated items={pendingTakes} label="Pending audio transcriptions">
+          <Paginated items={pendingRecordings} label="Pending audio transcriptions">
             {pageItems => <table>
               <thead><tr><th>Title</th><th>Status</th><th>Actions</th></tr></thead>
               <tbody>
@@ -390,7 +410,7 @@ export function App() {
                     </td>
                   </tr>
                 ))}
-                {pendingTakes.length === 0 && <tr><td colSpan={3} className="empty">No pending audio — everything is transcribed.</td></tr>}
+                {pendingRecordings.length === 0 && <tr><td colSpan={3} className="empty">No pending audio — everything is transcribed.</td></tr>}
               </tbody>
             </table>}
           </Paginated>
@@ -432,7 +452,7 @@ export function App() {
           <h3>Recent jobs</h3>
           <Paginated items={jobs} label="Recent jobs">
             {pageItems => <table>
-              <thead><tr><th>ID</th><th>Take</th><th>Status</th><th>Worker</th><th>Actions</th></tr></thead>
+              <thead><tr><th>ID</th><th>Recording</th><th>Status</th><th>Worker</th><th>Actions</th></tr></thead>
               <tbody>
                 {pageItems.map(j => (
                   <tr key={j.id}>
@@ -462,15 +482,15 @@ export function App() {
       {activeTab === 'transcripts' && <>
       <section className="panel">
         <form onSubmit={onSearch} className="row">
-          <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search takes..." />
+          <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search recordings..." />
           <button type="submit">Search</button>
           <button type="button" onClick={() => { setQ(''); refreshCurrent() }}>Clear</button>
         </form>
       </section>
       <section className="panel grid-2">
         <div>
-          <div className="row between"><h2>Transcript Library</h2><span className="mono">{finishedTakes.length} finished</span></div>
-          <Paginated items={sortedFinishedTakes} label="Transcript Library">
+          <div className="row between"><h2>Transcript Library</h2><span className="mono">{finishedRecordings.length} finished</span></div>
+          <Paginated items={sortedFinishedRecordings} label="Transcript Library">
             {pageItems => <table>
               <thead><tr>
                 <th><button type="button" className="sort-header" onClick={() => toggleLibrarySort('title')}>Title{sortIndicator('title')}</button></th>
@@ -485,13 +505,13 @@ export function App() {
                     <td>{fmtDuration(t.duration_seconds)}</td>
                   </tr>
                 ))}
-                {sortedFinishedTakes.length === 0 && <tr><td colSpan={3} className="empty">No finished transcripts yet.</td></tr>}
+                {sortedFinishedRecordings.length === 0 && <tr><td colSpan={3} className="empty">No finished transcripts yet.</td></tr>}
               </tbody>
             </table>}
           </Paginated>
         </div>
         <div>
-          {!selected && <p className="empty">Select a take in the Transcript Library.</p>}
+          {!selected && <p className="empty">Select a recording in the Transcript Library.</p>}
           {selected && <div className="stack">
             <div><strong>{selected.title}</strong></div>
             <div className="mono">recorded={formatRecordedAt(selected.recorded_at)}</div>
@@ -563,7 +583,7 @@ export function App() {
               </div>}
               <p className="mono" style={{ fontSize: 11 }}>Moving keeps segments with the story; canon facts stay in the original saga.</p>
               <div className="stack">
-                <label>Add segment {selected ? `(from selected take #${selected.id})` : ''}</label>
+                <label>Add segment {selected ? `(from selected recording #${selected.id})` : ''}</label>
                 <textarea value={newSegmentText} onChange={e => setNewSegmentText(e.target.value)} placeholder="Segment text / beat..." rows={3} />
                 <button disabled={busy || !selectedEpisodeId || !newSegmentText.trim()} onClick={async () => { if (!selectedEpisodeId) return; setBusy(true); try { await addSegment(selectedEpisodeId, { text: newSegmentText.trim(), take_id: selected?.id, source: selected ? 'transcript' : 'manual', order_index: segments.length }); setNewSegmentText(''); await refreshCurrent() } finally { setBusy(false) } }}>Add segment</button>
               </div>
@@ -571,7 +591,7 @@ export function App() {
                 {pageItems => <table>
                   <thead><tr><th>#</th><th>Text</th><th>Source</th></tr></thead>
                   <tbody>
-                    {pageItems.map(seg => <tr key={seg.id}><td>{seg.order_index}</td><td>{seg.text}<div className="mono">take={seg.take_id ?? '—'}</div></td><td className="mono">{seg.source}</td></tr>)}
+                    {pageItems.map(seg => <tr key={seg.id}><td>{seg.order_index}</td><td>{seg.text}<div className="mono">recording={seg.take_id ?? '—'}</div></td><td className="mono">{seg.source}</td></tr>)}
                     {segments.length === 0 && <tr><td colSpan={3} className="empty">No segments.</td></tr>}
                   </tbody>
                 </table>}
@@ -591,7 +611,7 @@ export function App() {
                     {pageItems.map(c => <tr key={c.id}><td>
                     <div>{c.title}</div><div className="mono">{c.fact}</div>
                     {c.rationale && <div className="mono">why: {c.rationale}</div>}
-                    {(c.source_take_id || c.source_segment_id || c.suggestion_id) && <div className="mono">src: take={c.source_take_id ?? '—'} seg={c.source_segment_id ?? '—'} sug={c.suggestion_id ?? '—'}</div>}
+                    {(c.source_take_id || c.source_segment_id || c.suggestion_id) && <div className="mono">src: recording={c.source_take_id ?? '—'} seg={c.source_segment_id ?? '—'} sug={c.suggestion_id ?? '—'}</div>}
                     {c.history && c.history.length > 0 && <details className="mono"><summary>history ({c.history.length})</summary><pre>{c.history.map(h => `${h.created_at} ${h.action} ${h.old_status || ''}→${h.new_status || ''} [${h.actor}] ${h.note || ''}`).join('\n')}</pre></details>}
                   </td><td><span className={`badge ${c.status}`}>{c.status}</span></td><td className="row"><button disabled={busy} onClick={async () => { setBusy(true); try { await setCanonStatus(c.id, 'accepted'); await refreshCurrent() } finally { setBusy(false) } }}>Accept</button><button disabled={busy} onClick={async () => { setBusy(true); try { await setCanonStatus(c.id, 'rejected'); await refreshCurrent() } finally { setBusy(false) } }}>Reject</button></td></tr>)}
                     {canon.length === 0 && <tr><td colSpan={3} className="empty">No canon facts.</td></tr>}
@@ -606,6 +626,8 @@ export function App() {
 
       {activeTab === 'playback' && <PlaybackLibrary />}
 
+      {activeTab === 'schedules' && <Schedules />}
+
       {activeTab === 'yoto' && <>
       <section className="panel">
         <div className="row between"><h2>Yoto configuration</h2><span className="mono">writes the server .env</span></div>
@@ -615,29 +637,41 @@ export function App() {
         </div>
         <div className="grid-2">
           <div className="stack">
-            <h3>Credentials</h3>
+            <h3>Credentials — public client</h3>
+            <p className="mono">This app authenticates with a <strong>public</strong> client via the browser-based PKCE flow (redirects the browser to Yoto and back). No secret is used — the dashboard shows Client Secret as “not in use with public clients” — only the client ID and the callback URL.</p>
             <input type="password" value={envClientId} onChange={e => setEnvClientId(e.target.value)} placeholder="YOTO_CLIENT_ID" autoComplete="off" />
-            <input type="password" value={envClientSecret} onChange={e => setEnvClientSecret(e.target.value)} placeholder="YOTO_CLIENT_SECRET (optional)" autoComplete="off" />
+            <input value={envRedirectUri} onChange={e => setEnvRedirectUri(e.target.value)} placeholder="YOTO_REDIRECT_URI (https, registered in dashboard)" autoComplete="off" />
             <button disabled={envBusy || !envClientId.trim()} onClick={async () => {
               setEnvBusy(true)
               try {
-                const result = await writeEnvFile(envClientId.trim(), envClientSecret.trim())
+                const result = await writeEnvFile(envClientId.trim(), envRedirectUri.trim() || undefined)
                 setEnvClientId('')
-                setEnvClientSecret('')
+                setEnvRedirectUri('')
                 setStatus(`${result.message}`)
                 await refreshCurrent()
               } catch (e) { setStatus(String(e)) } finally { setEnvBusy(false) }
             }}>{envBusy ? 'Writing…' : 'Write .env'}</button>
-            <p>{envStatus?.yoto_client_id_set ? 'Client ID configured.' : 'Client ID not configured.'}{envStatus?.yoto_client_secret_set ? ' · Secret configured.' : ''}</p>
+            <p>
+              {envStatus?.yoto_client_id_set ? 'Client ID configured.' : 'Client ID not configured.'}
+              {envStatus?.yoto_redirect_uri_set ? ' · Callback URL configured.' : ' · Callback URL not configured — register https://…/auth/callback in the Yoto dashboard.'}
+            </p>
           </div>
           <div className="stack">
             <h3>Where to put it</h3>
             <p>The file the server reads is your <strong>server-side <code>.env</code></strong> in the app directory — not the browser.</p>
             <ul className="mono">
               <li><strong>Local dev:</strong> <code>.env</code> in the repo root (the directory the server runs from)</li>
-              <li><strong>NAS (Docker Compose):</strong> <code>.env</code> in <code>/home/dadisc01/yoto-audio-manager/</code> (see DEPLOY.md)</li>
+              <li><strong>NAS (Docker Compose):</strong> <code>config/.env</code> in <code>/home/dadisc01/yoto-audio-manager/config/</code> (see DEPLOY.md)</li>
             </ul>
-            <p className="mono">After writing, restart the server so the new values are picked up. The server never echoes the file contents back.</p>
+            <p className="mono">Changes are live immediately — the running server and MCP tools pick them up without a restart. The server never echoes the file contents back.</p>
+            <h3>Required scopes</h3>
+            <ul className="mono">
+              <li><strong>user:content:manage</strong> — create, edit and delete MYO content (required)</li>
+              <li><strong>offline_access</strong> — retain the refresh token across sessions (required)</li>
+              <li>family:library:view, user:content:view, user:icons:manage — auto-included by Yoto (not required)</li>
+              <li><strong>family:devices:view, family:devices:control, family:devices:manage</strong> — issued by the same PKCE scope, required for scheduled player control (read devices, send commands, update settings)</li>
+            </ul>
+            <p className="mono">Anything else — and the client secret — is not used with a public client.</p>
           </div>
         </div>
       </section>
@@ -648,16 +682,22 @@ export function App() {
             <h3>Authorization</h3>
             <div className="mono">
               client={yotoAuth?.client_id_configured ? 'configured' : 'missing'} ·
+              callback={yotoAuth?.redirect_uri_configured ? 'configured' : 'missing'} ·
               auth={yotoAuth?.authenticated ? 'yes' : 'no'} ·
               scope={yotoAuth?.scope || '—'}
             </div>
             <div className="row">
-              <button disabled={busy} onClick={async () => { setBusy(true); try { await startYotoDeviceAuth(); setStatus('Yoto device login started'); await refreshCurrent() } catch (e) { setStatus(String(e)) } finally { setBusy(false) } }}>Start device login</button>
-              <button disabled={busy || !yotoAuth?.device_auth_pending} onClick={async () => { setBusy(true); try { await completeYotoDeviceAuth(); setStatus('Yoto login complete'); await refreshCurrent() } catch (e) { setStatus(String(e)) } finally { setBusy(false) } }}>Check login</button>
+              <button disabled={busy} onClick={async () => {
+                setBusy(true)
+                try {
+                  const result = await startYotoPkceLogin()
+                  setStatus('Redirecting to Yoto…')
+                  window.location.href = result.authorization_url
+                } catch (e) { setStatus(String(e)); setBusy(false) }
+              }}>Start Yoto login</button>
             </div>
-            {yotoAuth?.device_auth_pending && <div className="stack">
-              <p>Enter this code at <a href={yotoAuth.device_verification_uri || '#'} target="_blank" rel="noreferrer">{yotoAuth.device_verification_uri}</a>:</p>
-              <strong className="mono" style={{fontSize: 20}}>{yotoAuth.device_user_code}</strong>
+            {yotoAuth?.pkce_login_pending && !yotoAuth?.pkce_login_expired && <div className="stack">
+              <p>Waiting for the Yoto browser sign-in — the browser is redirected to Yoto and back.</p>
             </div>}
             <div className="row">
               <input type="password" value={yotoRefreshToken} onChange={e => setYotoRefreshToken(e.target.value)} placeholder="Or paste refresh token" />
@@ -669,12 +709,12 @@ export function App() {
             <input value={yotoTitle} onChange={e => setYotoTitle(e.target.value)} placeholder="Card title" />
             <input value={yotoDescription} onChange={e => setYotoDescription(e.target.value)} placeholder="Description (optional)" />
             <div className="row">
-              <input value={yotoTakeIds} onChange={e => setYotoTakeIds(e.target.value)} placeholder="Take IDs, comma separated" />
-              <button disabled={busy} onClick={() => setYotoTakeIds(selected ? String(selected.id) : yotoTakeIds)}>Use selected</button>
+              <input value={yotoRecordingIds} onChange={e => setYotoRecordingIds(e.target.value)} placeholder="Recording IDs, comma separated" />
+              <button disabled={busy} onClick={() => setYotoRecordingIds(selected ? String(selected.id) : yotoRecordingIds)}>Use selected</button>
             </div>
-            <button disabled={busy || !yotoTitle.trim() || !yotoTakeIds.trim()} onClick={async () => {
-              const ids = yotoTakeIds.split(',').map(x => Number(x.trim())).filter(Boolean)
-              if (!ids.length) { setStatus('Enter at least one take ID'); return }
+            <button disabled={busy || !yotoTitle.trim() || !yotoRecordingIds.trim()} onClick={async () => {
+              const ids = yotoRecordingIds.split(',').map(x => Number(x.trim())).filter(Boolean)
+              if (!ids.length) { setStatus('Enter at least one recording ID'); return }
               setBusy(true)
               try { await stageYotoPublication(yotoTitle.trim(), ids, yotoDescription.trim()); setYotoTitle(''); setYotoDescription(''); setStatus('Yoto plan staged'); await refreshCurrent() }
               catch (e) { setStatus(String(e)) } finally { setBusy(false) }

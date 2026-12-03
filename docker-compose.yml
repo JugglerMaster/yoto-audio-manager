@@ -6,9 +6,11 @@ services:
     ports:
       - "8789:8000"
     env_file:
-      - .env
+      - config/.env
     environment:
       - APP_ENV=prod
     volumes:
       - ${YOTO_DATA_DIR:-./data}:/app/data
+      # .env lives here so the UI can replace it atomically
+      - ./config:/app/config
     restart: unless-stopped

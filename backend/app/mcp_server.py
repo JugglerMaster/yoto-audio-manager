@@ -1,4 +1,6 @@
 
+import json
+
 from fastmcp import FastMCP
 from sqlmodel import Session, select
 
@@ -23,9 +25,12 @@ from app.services.story import (
 )
 from app.services.suggestions import create_suggestion, list_suggestions
 from app.services.workers import list_workers
+from app.services.scheduler import Scheduler, catalog, explain_action, normalize_schedule
 from app.services.yoto import auth_status as yoto_auth_status_service
+from app.services.yoto import get_access_token
 from app.services.yoto import create_publication_plan, list_publications, serialize_publication
-from app.services.yoto_client import YotoError
+from app.models.schedule import Schedule, ScheduleRun
+from app.services.yoto_client import YotoClient, YotoError
 
 mcp = FastMCP("Yoto Audio Manager", instructions="Read/analyze/stage tools for Yoto audio library. Do not silently publish to Yoto.")
 
@@ -219,3 +224,74 @@ def stage_yoto_publication(title: str, take_ids: list[int], description: str = "
 def list_yoto_publications(limit: int = 50) -> list[dict]:
     with Session(engine) as session:
         return [serialize_publication(p) for p in list_publications(session, limit=min(limit, 200))]
+
+@mcp.tool
+def list_schedules(limit: int = 50) -> list[dict]:
+    """List scheduled Yoto player control plans (read-only)."""
+    with Session(engine) as session:
+        rows = session.exec(select(Schedule).order_by(Schedule.updated_at.desc()).limit(min(limit, 200))).all()
+        return [normalize_schedule(r) for r in rows]
+
+
+@mcp.tool
+def get_schedule(schedule_id: int) -> dict:
+    with Session(engine) as session:
+        row = session.get(Schedule, schedule_id)
+        if not row:
+            return {"error": "not_found"}
+        return normalize_schedule(row)
+
+
+@mcp.tool
+def list_schedule_runs(schedule_id: int, limit: int = 20) -> list[dict]:
+    """Recent run history for a schedule (read-only)."""
+    with Session(engine) as session:
+        rows = session.exec(
+            select(ScheduleRun).where(ScheduleRun.schedule_id == schedule_id).order_by(ScheduleRun.ran_at.desc()).limit(min(limit, 100))
+        ).all()
+        return [
+            {
+                "id": r.id,
+                "status": r.status,
+                "ran_at": r.ran_at.isoformat(),
+                "details": json.loads(r.details_json or "{}"),
+            }
+            for r in rows
+        ]
+
+
+@mcp.tool
+def run_schedule_now(schedule_id: int) -> dict:
+    """Run a schedule's actions immediately against its devices. Returns the run audit."""
+    with Session(engine) as session:
+        row = session.get(Schedule, schedule_id)
+        if not row:
+            return {"error": "not_found"}
+        try:
+            run = Scheduler(session).run_schedule(row)
+            return {
+                "id": run.id,
+                "status": run.status,
+                "ran_at": run.ran_at.isoformat(),
+                "details": json.loads(run.details_json or "{}"),
+            }
+        except YotoError as exc:
+            return {"error": str(exc)}
+
+
+@mcp.tool
+def schedule_devices() -> list[dict]:
+    """Enumerate the Yoto devices in the user's family (requires family:devices:view)."""
+    with Session(engine) as session:
+        try:
+            token = get_access_token(session, YotoClient())
+            devices = YotoClient().list_devices(token)
+        except YotoError as exc:
+            return {"error": str(exc)}
+        return [{"device_id": d.get("deviceId"), "name": d.get("name") or "", "online": d.get("online")} for d in devices]
+
+
+@mcp.tool
+def schedule_action_catalog() -> list[dict]:
+    """List the unified action catalog (command + config actions) for schedules."""
+    return list(catalog())

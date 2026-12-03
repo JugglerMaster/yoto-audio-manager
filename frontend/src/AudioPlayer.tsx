@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { fetchTakeAudio } from './lib/api'
+import { fetchRecordingAudio } from './lib/api'
 import { formatTimestamp } from './TranscriptReader'
 
 export type PlayQueueItem = {
@@ -25,7 +25,7 @@ export function AudioPlayer({ queue, onEnded, onStop }: AudioPlayerProps) {
 
   const currentItem = queue && queue.length ? queue[Math.min(index, queue.length - 1)] : null
 
-  // A new queue (new story or canon take) restarts the queue from the first item.
+  // A new queue (new story or canon source recording) restarts the queue from the first item.
   useEffect(() => {
     setIndex(0)
   }, [queue])
@@ -52,7 +52,7 @@ export function AudioPlayer({ queue, onEnded, onStop }: AudioPlayerProps) {
     setDuration(0)
     setPlaying(false)
 
-    fetchTakeAudio(item.id)
+    fetchRecordingAudio(item.id)
       .then(blob => {
         if (cancelled) return
         objectUrl = URL.createObjectURL(blob)
@@ -158,7 +158,7 @@ export function AudioPlayer({ queue, onEnded, onStop }: AudioPlayerProps) {
             </button>
             <div className="player-info">
               <div><strong>{currentItem.title}</strong></div>
-              <div className="mono">Take {index + 1} of {queue.length} · {formatTimestamp(currentTime)} / {formatTimestamp(duration)}</div>
+              <div className="mono">Recording {index + 1} of {queue.length} · {formatTimestamp(currentTime)} / {formatTimestamp(duration)}</div>
             </div>
             <div className="row" role="group" aria-label="Fast forward">
               <button type="button" onClick={() => skip(5)}>+5s</button>

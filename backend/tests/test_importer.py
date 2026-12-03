@@ -20,6 +20,33 @@ def test_parse_recorded_at_voice_memo_name(tmp_path: Path):
     assert dt.year == 2025 and dt.month == 3 and dt.day == 14
 
 
+def test_import_file_auto_links_to_matching_episode(tmp_path: Path, monkeypatch):
+    from app import config
+    from app.models.story import Saga, Episode, EpisodeRecording
+    from sqlmodel import select
+
+    audio_dir = tmp_path / "audio"
+    monkeypatch.setattr(config.settings, "audio_dir", audio_dir)
+    src = tmp_path / "My Recording.m4a"
+    src.write_bytes(b"fake")
+    session = make_session()
+    saga = Saga(title="Saga A")
+    session.add(saga)
+    session.commit()
+    session.refresh(saga)
+    episode = Episode(saga_id=saga.id, title="My Recording", order_index=0)
+    session.add(episode)
+    session.commit()
+    session.refresh(episode)
+
+    take, _ = import_file(session, src, copy=True)
+
+    links = session.exec(select(EpisodeRecording)).all()
+    assert len(links) == 1
+    assert links[0].episode_id == episode.id
+    assert links[0].take_id == take.id
+
+
 def test_import_file_dedupes_by_sha(tmp_path: Path, monkeypatch):
     from app import config
 

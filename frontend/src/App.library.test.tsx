@@ -6,7 +6,7 @@ import { formatRecordedAt } from './TranscriptReader'
 const bunnyRecorded = '2024-01-02T10:00:00Z'
 const secondRecorded = '2025-05-06T08:30:00Z'
 
-function take(id: number, title: string, transcriptStatus: string, recordedAt?: string) {
+function recording(id: number, title: string, transcriptStatus: string, recordedAt?: string) {
   return {
     id,
     title,
@@ -20,12 +20,12 @@ function take(id: number, title: string, transcriptStatus: string, recordedAt?: 
   }
 }
 
-const takes = [
-  take(1, 'Finished Bunny', 'done', bunnyRecorded),
-  take(2, 'Pending Bunny', 'pending'),
-  take(3, 'Queued Bunny', 'queued'),
-  take(4, 'Failed Bunny', 'failed'),
-  take(5, 'Finished Second', 'done', secondRecorded),
+const recordings = [
+  recording(1, 'Finished Bunny', 'done', bunnyRecorded),
+  recording(2, 'Pending Bunny', 'pending'),
+  recording(3, 'Queued Bunny', 'queued'),
+  recording(4, 'Failed Bunny', 'failed'),
+  recording(5, 'Finished Second', 'done', secondRecorded),
 ]
 
 const transcript = {
@@ -47,9 +47,9 @@ describe('transcript library', () => {
     vi.stubGlobal('fetch', vi.fn(async (url: string) => {
       let payload: unknown = []
       if (url.startsWith('/api/takes/1/transcript')) payload = transcript
-      else if (url.startsWith('/api/takes')) payload = takes
+      else if (url.startsWith('/api/takes')) payload = recordings
       if (url.startsWith('/api/yoto/auth/status')) {
-        payload = { client_id_configured: false, authenticated: false, access_token_expired: false, device_auth_pending: false }
+        payload = { client_id_configured: false, redirect_uri_configured: false, authenticated: false, access_token_expired: false, pkce_login_pending: false }
       }
       return new Response(JSON.stringify(payload), {
         status: 200,

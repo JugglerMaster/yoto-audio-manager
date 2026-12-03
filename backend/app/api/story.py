@@ -7,6 +7,7 @@ from app.auth import require_ui_auth
 from app.db import get_session
 from app.services.story import (
     accept_suggestion_as_canon,
+    add_episode_recording,
     add_story_segment,
     create_episode,
     create_saga,
@@ -14,10 +15,12 @@ from app.services.story import (
     list_canon_facts,
     list_episodes,
     list_sagas,
+    list_episode_recordings,
     list_story_segments,
     propose_canon_fact,
     serialize_canon_fact,
     set_canon_fact_status,
+    remove_episode_recording,
 )
 from app.services.story import (
     delete_episode as delete_episode_service,
@@ -170,3 +173,34 @@ def canon_from_suggestion(saga_id: int, suggestion_id: int, session: Session = D
         return serialize_canon_fact(session, accept_suggestion_as_canon(session, suggestion_id, saga_id))
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
+
+
+class RecordingAdd(BaseModel):
+    take_id: int = Field(ge=1)
+    order_index: int | None = None
+
+
+@router.get("/episodes/{episode_id}/recordings")
+def recordings(episode_id: int, session: Session = Depends(get_session), _ui: None = Depends(require_ui_auth)):
+    try:
+        return list_episode_recordings(session, episode_id)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+@router.post("/episodes/{episode_id}/recordings")
+def add_recording(episode_id: int, req: RecordingAdd, session: Session = Depends(get_session), _ui: None = Depends(require_ui_auth)):
+    try:
+        return add_episode_recording(session, episode_id, req.take_id, req.order_index)
+    except ValueError as e:
+        raise HTTPException(status_code=409 if "already linked" in str(e) else 404, detail=str(e))
+
+
+@router.delete("/episodes/{episode_id}/recordings/{take_id}")
+def remove_recording(episode_id: int, take_id: int, session: Session = Depends(get_session), _ui: None = Depends(require_ui_auth)):
+    try:
+        remove_episode_recording(session, episode_id, take_id)
+        return {"episode_id": episode_id, "take_id": take_id, "removed": True}
+    except ValueError as e:
+        status_code = 404 if "not" in str(e).lower() else 400
+        raise HTTPException(status_code=status_code, detail=str(e))

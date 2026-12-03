@@ -1,24 +1,27 @@
 import json
 from pathlib import Path
+import urllib.parse
 from urllib.parse import parse_qs
 from datetime import datetime, timedelta, timezone
 
 import httpx
+from fastapi.testclient import TestClient
 from sqlmodel import Session, SQLModel, create_engine
 
 from app import config
 from app.models.take import Take  # noqa: F401
-from app.models.yoto import YotoDeviceAuth, YotoPublication, YotoToken  # noqa: F401
+from app.models.yoto import YotoPkceAuth, YotoPublication, YotoToken  # noqa: F401
 from app.services.yoto import (
     approve_publication,
     auth_status,
-    complete_device_auth,
+    complete_pkce_auth,
     create_publication_plan,
     get_access_token,
     publish_publication,
     set_refresh_token,
-    start_device_auth,
+    start_pkce_auth,
 )
+from app.db import get_session
 from app.services.yoto_client import YotoClient, YotoError, YotoTranscodeTimeout
 
 
@@ -146,29 +149,19 @@ def test_publish_staged_plan_with_mocked_yoto_api(tmp_path: Path, monkeypatch):
     assert status["scope"] == "user:content:manage offline_access"
 
 
-def test_device_auth_flow_with_mocked_yoto_api(tmp_path: Path, monkeypatch):
+def test_pkce_auth_flow_with_mocked_yoto_api(tmp_path: Path, monkeypatch):
     configure_settings(monkeypatch)
+    monkeypatch.setattr(config.settings, "yoto_redirect_uri", "https://callback.test/auth/callback")
     session = make_session(tmp_path)
 
     def handler(request: httpx.Request) -> httpx.Response:
-        if request.url.path == "/oauth/device/code":
-            body = parse_qs(request.content.decode())
-            assert body["client_id"] == ["client-1"]
-            assert body["audience"] == ["https://api.yotoplay.com"]
-            return httpx.Response(
-                200,
-                json={
-                    "device_code": "device-1",
-                    "user_code": "ABCD-1234",
-                    "verification_uri": "https://login.test/activate",
-                    "expires_in": 600,
-                    "interval": 2,
-                },
-            )
         if request.url.path == "/oauth/token":
             body = parse_qs(request.content.decode())
-            assert body["grant_type"] == ["urn:ietf:params:oauth:grant-type:device_code"]
-            assert body["device_code"] == ["device-1"]
+            assert body["grant_type"] == ["authorization_code"]
+            assert body["client_id"] == ["client-1"]
+            assert body["code"] == ["code-1"]
+            assert body["redirect_uri"] == ["https://callback.test/auth/callback"]
+            assert body["code_verifier"] == [session.get(YotoPkceAuth, 1).code_verifier]
             return httpx.Response(
                 200,
                 json={"access_token": "access-1", "refresh_token": "refresh-1", "expires_in": 3600},
@@ -176,13 +169,21 @@ def test_device_auth_flow_with_mocked_yoto_api(tmp_path: Path, monkeypatch):
         raise AssertionError(f"unexpected request: {request.url}")
 
     client = YotoClient(client=httpx.Client(transport=httpx.MockTransport(handler)))
-    started = start_device_auth(session, client=client)
-    assert started["user_code"] == "ABCD-1234"
-    assert session.get(YotoDeviceAuth, 1) is not None
-    completed = complete_device_auth(session, client=client)
+    started = start_pkce_auth(session)
+    # authorization URL is built from the configured params
+    params = parse_qs(urllib.parse.urlparse(started["authorization_url"]).query)
+    assert params["response_type"] == ["code"]
+    assert params["client_id"] == ["client-1"]
+    assert params["code_challenge_method"] == ["S256"]
+    assert params["redirect_uri"] == ["https://callback.test/auth/callback"]
+    assert params["state"] == [session.get(YotoPkceAuth, 1).state]
+    pending = session.get(YotoPkceAuth, 1)
+    assert pending is not None
+
+    completed = complete_pkce_auth(session, code="code-1", state=pending.state, client=client)
     assert completed["authenticated"] is True
     assert session.get(YotoToken, 1).refresh_token == "refresh-1"
-    assert session.get(YotoDeviceAuth, 1) is None
+    assert session.get(YotoPkceAuth, 1) is None
 
 
 def seed_token(session: Session, expires_in_seconds: int = 3600) -> YotoToken:
@@ -367,40 +368,63 @@ def test_set_refresh_token_requires_token(tmp_path: Path, monkeypatch):
         raise AssertionError("empty refresh token should be rejected")
 
 
-def test_start_device_auth_requires_client_id(tmp_path: Path, monkeypatch):
+def test_start_pkce_auth_requires_client_id(tmp_path: Path, monkeypatch):
     configure_settings(monkeypatch)
     monkeypatch.setattr(config.settings, "yoto_client_id", "")
     session = make_session(tmp_path)
     try:
-        start_device_auth(session)
+        start_pkce_auth(session)
     except YotoError as exc:
         assert "YOTO_CLIENT_ID" in str(exc)
     else:
         raise AssertionError("missing client id should be rejected")
 
 
-def test_device_auth_expired_pending_is_cleared(tmp_path: Path, monkeypatch):
+def test_start_pkce_auth_requires_redirect_uri(tmp_path: Path, monkeypatch):
+    configure_settings(monkeypatch)
+    monkeypatch.setattr(config.settings, "yoto_redirect_uri", "")
+    session = make_session(tmp_path)
+    try:
+        start_pkce_auth(session)
+    except YotoError as exc:
+        assert "YOTO_REDIRECT_URI" in str(exc)
+    else:
+        raise AssertionError("missing redirect uri should be rejected")
+
+
+def test_start_pkce_auth_rejects_insecure_redirect_uri(tmp_path: Path, monkeypatch):
+    configure_settings(monkeypatch)
+    monkeypatch.setattr(config.settings, "yoto_redirect_uri", "http://localhost/callback")
+    session = make_session(tmp_path)
+    try:
+        start_pkce_auth(session)
+    except YotoError as exc:
+        assert "https" in str(exc)
+    else:
+        raise AssertionError("http redirect uri should be rejected")
+
+
+def test_pkce_expired_pending_is_cleared(tmp_path: Path, monkeypatch):
     configure_settings(monkeypatch)
     session = make_session(tmp_path)
-    pending = YotoDeviceAuth(
+    pending = YotoPkceAuth(
         id=1,
-        device_code="device-1",
-        user_code="ABCD-1234",
-        verification_uri="https://login.test/activate",
-        interval=5,
+        code_verifier="verifier-1",
+        state="state-1",
+        redirect_uri="https://callback.test/auth/callback",
         expires_at=datetime.now(timezone.utc) - timedelta(seconds=1),
     )
     session.add(pending)
     session.commit()
 
     try:
-        complete_device_auth(session)
+        complete_pkce_auth(session, code="code-1", state="state-1")
     except YotoError as exc:
         assert "expired" in str(exc)
     else:
-        raise AssertionError("expired pending device auth should be rejected")
+        raise AssertionError("expired pending pkce auth should be rejected")
 
-    assert session.get(YotoDeviceAuth, 1) is None
+    assert session.get(YotoPkceAuth, 1) is None
 
 
 def test_upload_audio_sends_correct_content_type(tmp_path: Path):
@@ -416,3 +440,94 @@ def test_upload_audio_sends_correct_content_type(tmp_path: Path):
 
     client = YotoClient(client=httpx.Client(transport=httpx.MockTransport(handler)))
     client.upload_audio("https://upload.test/audio", audio)
+
+
+def test_start_pkce_auth_replaces_existing_pending(tmp_path: Path, monkeypatch):
+    configure_settings(monkeypatch)
+    monkeypatch.setattr(config.settings, "yoto_redirect_uri", "https://callback.test/auth/callback")
+    session = make_session(tmp_path)
+
+    first = start_pkce_auth(session)
+    first_pending = session.get(YotoPkceAuth, 1)
+
+    started_again = start_pkce_auth(session)
+
+    # only one pending row; it was replaced with a fresh state
+    from sqlmodel import select
+    rows = session.exec(select(YotoPkceAuth)).all()
+    assert len(rows) == 1
+    assert rows[0].state != first_pending.state
+    params = parse_qs(urllib.parse.urlparse(started_again["authorization_url"]).query)
+    assert params["state"] == [rows[0].state]
+
+
+def test_complete_pkce_auth_rejects_state_mismatch(tmp_path: Path, monkeypatch):
+    configure_settings(monkeypatch)
+    monkeypatch.setattr(config.settings, "yoto_redirect_uri", "https://callback.test/auth/callback")
+    session = make_session(tmp_path)
+
+    started = start_pkce_auth(session)
+
+    try:
+        complete_pkce_auth(session, code="code-1", state="wrong-state")
+    except YotoError as exc:
+        assert "state mismatch" in str(exc)
+    else:
+        raise AssertionError("state mismatch should be rejected")
+
+
+def test_auth_callback_routes_to_error_with_missing_code(tmp_path: Path):
+    client = _make_callback_client(tmp_path)
+    res = client.get("/auth/callback", follow_redirects=False)
+    assert res.status_code == 303
+    assert res.headers["location"] == "/?yoto_login=error&reason=missing-code"
+
+
+def _make_callback_client(tmp_path: Path):
+    engine = create_engine(
+        f"sqlite:///{tmp_path / 'callback.db'}",
+        connect_args={"check_same_thread": False},
+    )
+    SQLModel.metadata.create_all(engine)
+
+    def override_get_session():
+        with Session(engine) as session:
+            yield session
+
+    from app.main import app
+    app.dependency_overrides[get_session] = override_get_session
+    return TestClient(app)
+
+
+def test_auth_callback_exchanges_code_and_redirects_to_success(tmp_path: Path, monkeypatch):
+    configure_settings(monkeypatch)
+    monkeypatch.setattr(config.settings, "yoto_redirect_uri", "https://callback.test/auth/callback")
+    client = _make_callback_client(tmp_path)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/oauth/token":
+            body = parse_qs(request.content.decode())
+            assert body["grant_type"] == ["authorization_code"]
+            assert body["redirect_uri"] == ["https://callback.test/auth/callback"]
+            return httpx.Response(
+                200,
+                json={"access_token": "access-1", "refresh_token": "refresh-1", "expires_in": 3600},
+            )
+        raise AssertionError(f"unexpected request: {request.url}")
+
+    from app.services import yoto as yoto_service
+    monkeypatch.setattr(
+        yoto_service, "_new_client",
+        lambda client=None: YotoClient(client=httpx.Client(transport=httpx.MockTransport(handler))),
+    )
+
+    # seed a pending row inside the override engine
+    engine = create_engine(f"sqlite:///{tmp_path / 'callback.db'}", connect_args={"check_same_thread": False})
+    with Session(engine) as session:
+        pending = YotoPkceAuth(id=1, code_verifier="verifier-1", state="b64-1", redirect_uri="https://callback.test/auth/callback", expires_at=datetime.now(timezone.utc) + timedelta(seconds=600))
+        session.add(pending)
+        session.commit()
+
+    res = client.get("/auth/callback?code=code-1&state=b64-1", follow_redirects=False)
+    assert res.status_code == 303
+    assert res.headers["location"] == "/?yoto_login=success"

@@ -1,4 +1,4 @@
-export type Take = {
+export type Recording = {
   id: number
   title: string
   original_filename: string
@@ -104,7 +104,7 @@ async function req(url: string, init?: RequestInit) {
   return res
 }
 
-export async function listTakes(q = ''): Promise<Take[]> {
+export async function listRecordings(q = ''): Promise<Recording[]> {
   const params = new URLSearchParams({ limit: '500' })
   if (q) params.set('q', q)
   return (await req(`/api/takes?${params.toString()}`)).json()
@@ -115,8 +115,8 @@ export async function importPath(path: string): Promise<any> {
   return (await req(`/api/takes/import-path?${params.toString()}`, { method: 'POST' })).json()
 }
 
-export async function deleteTake(takeId: number): Promise<{ deleted: number }> {
-  return (await req(`/api/takes/${takeId}`, { method: 'DELETE' })).json()
+export async function deleteRecording(recordingId: number): Promise<{ deleted: number }> {
+  return (await req(`/api/takes/${recordingId}`, { method: 'DELETE' })).json()
 }
 
 export async function uploadFiles(files: File[]): Promise<any> {
@@ -137,22 +137,22 @@ export async function listWorkers(): Promise<Worker[]> {
   return (await req('/api/workers')).json()
 }
 
-export async function enqueueTranscription(takeIds: number[]): Promise<any> {
+export async function enqueueTranscriptions(recordingIds: number[]): Promise<any> {
   return (await req('/api/jobs/transcribe', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ take_ids: takeIds, profile: 'draft-int8-cpu' }),
+    body: JSON.stringify({ take_ids: recordingIds, profile: 'draft-int8-cpu' }),
   })).json()
 }
 
-export async function getTranscript(takeId: number): Promise<Transcript> {
-  return (await req(`/api/takes/${takeId}/transcript`)).json()
+export async function getTranscriptRecording(recordingId: number): Promise<Transcript> {
+  return (await req(`/api/takes/${recordingId}/transcript`)).json()
 }
 
-export async function fetchTakeAudio(takeId: number): Promise<Blob> {
+export async function fetchRecordingAudio(recordingId: number): Promise<Blob> {
   const headers = new Headers()
   const token = getUiToken()
   if (token) headers.set('X-UI-Token', token)
-  const res = await fetch(`/api/takes/${takeId}/audio`, { headers })
+  const res = await fetch(`/api/takes/${recordingId}/audio`, { headers })
   if (res.status === 401) throw new Error('AUTH_REQUIRED')
   if (!res.ok) throw new Error(await res.text())
   return res.blob()
@@ -195,6 +195,7 @@ export type EnvFileStatus = {
   exists: boolean
   yoto_client_id_set: boolean
   yoto_client_secret_set: boolean
+  yoto_redirect_uri_set: boolean
 }
 
 export type EnvFileWriteResult = {
@@ -204,6 +205,7 @@ export type EnvFileWriteResult = {
   action: 'created' | 'updated'
   yoto_client_id_set: boolean
   yoto_client_secret_set: boolean
+  yoto_redirect_uri_set: boolean
   restart_required: boolean
   message: string
 }
@@ -211,8 +213,13 @@ export type EnvFileWriteResult = {
 export async function getEnvFileStatus(): Promise<EnvFileStatus> {
   return (await req('/api/setup/env-file')).json()
 }
-export async function writeEnvFile(clientId: string, clientSecret: string): Promise<EnvFileWriteResult> {
-  return (await req('/api/setup/env-file', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ client_id: clientId, client_secret: clientSecret }) })).json()
+export async function writeEnvFile(clientId: string, redirectUri?: string, clientSecret?: string): Promise<EnvFileWriteResult> {
+  // Public clients don't use a secret; it's optional and the server ignores it.
+  // Redirect URI is the browser-based PKCE callback (HTTPS, registered in the dashboard).
+  const body: Record<string, string> = { client_id: clientId }
+  if (redirectUri) body.redirect_uri = redirectUri
+  if (clientSecret) body.client_secret = clientSecret
+  return (await req('/api/setup/env-file', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).json()
 }
 export type EpisodeUpdate = {
   title?: string
@@ -242,13 +249,13 @@ export async function setCanonStatus(factId: number, status: string): Promise<Ca
 
 export type YotoAuthStatus = {
   client_id_configured: boolean
+  redirect_uri_configured: boolean
   authenticated: boolean
   access_token_expires_at?: string | null
   access_token_expired: boolean
   scope?: string | null
-  device_auth_pending: boolean
-  device_user_code?: string | null
-  device_verification_uri?: string | null
+  pkce_login_pending: boolean
+  pkce_login_expired?: boolean
 }
 
 export type YotoPublication = {
@@ -267,12 +274,16 @@ export type YotoPublication = {
 }
 
 export async function getYotoAuthStatus(): Promise<YotoAuthStatus> { return (await req('/api/yoto/auth/status')).json() }
-export async function startYotoDeviceAuth(): Promise<any> {
-  return (await req('/api/yoto/auth/device/start', { method: 'POST' })).json()
+export type PkceStart = {
+  authorization_url: string
+  redirect_uri: string
+  expires_at: string
 }
-export async function completeYotoDeviceAuth(): Promise<YotoAuthStatus> {
-  return (await req('/api/yoto/auth/device/complete', { method: 'POST' })).json()
+
+export async function startYotoPkceLogin(): Promise<PkceStart> {
+  return (await req('/api/yoto/auth/pkce/start', { method: 'POST' })).json()
 }
+
 export async function setYotoRefreshToken(refreshToken: string): Promise<YotoAuthStatus> {
   return (await req('/api/yoto/auth/refresh-token', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -294,4 +305,148 @@ export async function publishYotoPublication(id: number): Promise<YotoPublicatio
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ confirm: true }),
   })).json()
+}
+
+
+// --- Story-recordings (direct episode→recording link, independent of segments) ---
+
+export type EpisodeRecordingLink = {
+  id: number
+  episode_id: number
+  take_id: number
+  order_index: number
+  created_at?: string | null
+}
+
+export async function listEpisodeRecordings(episodeId: number): Promise<EpisodeRecordingLink[]> {
+  return (await req(`/api/story/episodes/${episodeId}/recordings`)).json()
+}
+
+export async function addEpisodeRecording(episodeId: number, takeId: number, orderIndex?: number): Promise<EpisodeRecordingLink> {
+  const body: Record<string, unknown> = { take_id: takeId }
+  if (orderIndex !== undefined) body.order_index = orderIndex
+  return (await req(`/api/story/episodes/${episodeId}/recordings`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })).json()
+}
+
+export async function removeEpisodeRecording(episodeId: number, takeId: number): Promise<{ episode_id: number; take_id: number; removed: boolean }> {
+  return (await req(`/api/story/episodes/${episodeId}/recordings/${takeId}`, { method: 'DELETE' })).json()
+}
+
+// --- Schedules (unattended Yoto player control) ---
+
+export type ScheduleActionField = {
+  key: string
+  label: string
+  type: string
+  min?: number
+  max?: number
+  options?: string[]
+  default?: any
+  required?: boolean
+}
+
+export type ScheduleAction = {
+  type: string
+  params: Record<string, any>
+}
+
+export type Schedule = {
+  id: number
+  name: string
+  time: string
+  timezone: string
+  enabled: boolean
+  devices: string[]
+  actions: Array<{ type: string; params: Record<string, any> }>
+  last_run_date?: string | null
+  created_at?: string | null
+  updated_at?: string | null
+}
+
+export type ScheduleRun = {
+  id: number
+  status: string
+  ran_at: string
+  details: Record<string, { status: string; error?: string | null }>
+}
+
+export type ScheduleCatalogEntry = {
+  key: string
+  label: string
+  kind: 'command' | 'config'
+  fields: ScheduleActionField[]
+}
+
+export type ScheduleDevice = {
+  device_id: string
+  name: string
+  online?: boolean | null
+}
+
+export async function listSchedules(): Promise<Schedule[]> {
+  return (await req('/api/schedules/')).json()
+}
+
+export async function getSchedule(id: number): Promise<Schedule> {
+  return (await req(`/api/schedules/${id}`)).json()
+}
+
+export async function createSchedule(input: {
+  name: string
+  time: string
+  timezone?: string
+  enabled?: boolean
+  devices?: string[]
+  actions?: ScheduleAction[]
+}): Promise<Schedule> {
+  return (await req('/api/schedules/', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  })).json()
+}
+
+export async function updateSchedule(
+  id: number,
+  patch: {
+    name?: string
+    time?: string
+    timezone?: string
+    enabled?: boolean
+    devices?: string[]
+    actions?: ScheduleAction[]
+  },
+): Promise<Schedule> {
+  return (await req(`/api/schedules/${id}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(patch),
+  })).json()
+}
+
+export async function deleteSchedule(id: number): Promise<{ deleted: boolean }> {
+  return (await req(`/api/schedules/${id}`, { method: 'DELETE' })).json()
+}
+
+export async function runScheduleNow(id: number): Promise<{ id: number; schedule_id: number; status: string; ran_at: string; details: ScheduleRun['details'] }> {
+  return (await req(`/api/schedules/${id}/run-now`, { method: 'POST' })).json()
+}
+
+export async function listScheduleRuns(id: number): Promise<ScheduleRun[]> {
+  return (await req(`/api/schedules/${id}/runs`)).json()
+}
+
+export async function listScheduleCatalog(): Promise<ScheduleCatalogEntry[]> {
+  return (await req('/api/schedules/catalog')).json()
+}
+
+export async function listScheduleDevices(): Promise<ScheduleDevice[]> {
+  return (await req('/api/schedules/devices')).json()
+}
+
+export async function listScheduleActionTypes(): Promise<ScheduleCatalogEntry[]> {
+  return listScheduleCatalog()
 }

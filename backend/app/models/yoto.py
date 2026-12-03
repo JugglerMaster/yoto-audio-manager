@@ -24,15 +24,13 @@ class YotoToken(SQLModel, table=True):
     updated_at: datetime = Field(default_factory=utcnow)
 
 
-class YotoDeviceAuth(SQLModel, table=True):
-    """Single-row pending device-code authorization."""
+class YotoPkceAuth(SQLModel, table=True):
+    """Single-row pending browser-based PKCE authorization."""
 
     id: int = Field(default=1, primary_key=True)
-    device_code: str
-    user_code: str
-    verification_uri: str
-    verification_uri_complete: Optional[str] = None
-    interval: int = Field(default=5, ge=1)
+    code_verifier: str
+    state: str
+    redirect_uri: str
     expires_at: datetime
     updated_at: datetime = Field(default_factory=utcnow)
 

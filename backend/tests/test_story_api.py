@@ -64,3 +64,69 @@ def test_episode_rename_delete_and_move(tmp_path: Path):
         assert moved_episodes == []
     finally:
         app.dependency_overrides.clear()
+
+
+def test_episode_recording_links_api(tmp_path: Path):
+    client = make_client(tmp_path)
+    try:
+        from sqlmodel import Session, SQLModel, create_engine
+        from app.models.take import Take
+
+        engine = create_engine(
+            f"sqlite:///{tmp_path / 'test.db'}",
+            connect_args={"check_same_thread": False},
+        )
+        with Session(engine) as session:
+            take = Take(
+                title="t",
+                original_filename="t.m4a",
+                source_path="/tmp/t.m4a",
+                sha256="abc123",
+                size_bytes=1,
+                transcript_status="done",
+            )
+            session.add(take)
+            session.commit()
+            session.refresh(take)
+            take_id = take.id
+
+        saga = client.post("/api/story/sagas", json={"title": "Saga A"}).json()
+        ep = client.post(f"/api/story/sagas/{saga['id']}/episodes", json={"title": "Story One"}).json()
+
+        # add a recording link
+        add = client.post(f"/api/story/episodes/{ep['id']}/recordings", json={"take_id": take_id})
+        assert add.status_code == 200, add.text
+        body = add.json()
+        assert body["episode_id"] == ep["id"]
+        assert body["take_id"] == take_id
+
+        # list shows the link
+        listed = client.get(f"/api/story/episodes/{ep['id']}/recordings").json()
+        assert len(listed) == 1
+        assert listed[0]["take_id"] == take_id
+
+        # duplicate link rejected
+        dup = client.post(f"/api/story/episodes/{ep['id']}/recordings", json={"take_id": take_id})
+        assert dup.status_code == 409, dup.text
+
+        # remove the link
+        removed = client.delete(f"/api/story/episodes/{ep['id']}/recordings/{take_id}")
+        assert removed.status_code == 200, removed.text
+        assert removed.json()["removed"] is True
+
+        listed_again = client.get(f"/api/story/episodes/{ep['id']}/recordings").json()
+        assert listed_again == []
+
+        # remove again → 404
+        again = client.delete(f"/api/story/episodes/{ep['id']}/recordings/{take_id}")
+        assert again.status_code == 404, again.text
+
+        # ids referencing missing take → 404
+        missing_take = client.post(f"/api/story/episodes/{ep['id']}/recordings", json={"take_id": 99999})
+        assert missing_take.status_code == 404, missing_take.text
+
+        # ids referencing missing episode → 404
+        missing_episode = client.get("/api/story/episodes/99999/recordings")
+        assert missing_episode.status_code == 404, missing_episode.text
+    finally:
+        app.dependency_overrides.clear()

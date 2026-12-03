@@ -1,24 +1,31 @@
 import { useEffect, useMemo, useState } from 'react'
 import { AudioPlayer, type PlayQueueItem } from './AudioPlayer'
-import { listCanon, listEpisodes, listSagas, listSegments, listTakes } from './lib/api'
-import type { CanonFact, Episode, Saga, StorySegment, Take } from './lib/api'
+import {
+  listCanon,
+  listEpisodeRecordings,
+  listEpisodes,
+  listRecordings,
+  listSagas,
+  removeEpisodeRecording,
+} from './lib/api'
+import type { CanonFact, Episode, EpisodeRecordingLink, Recording, Saga } from './lib/api'
 
-type SegmentMap = Record<number, StorySegment[]>
+type LinkMap = Record<number, EpisodeRecordingLink[]>
 
 export function PlaybackLibrary() {
   const [sagas, setSagas] = useState<Saga[]>([])
   const [selectedSagaId, setSelectedSagaId] = useState<number | null>(null)
   const [episodes, setEpisodes] = useState<Episode[]>([])
-  const [segmentMap, setSegmentMap] = useState<SegmentMap>({})
+  const [links, setLinks] = useState<LinkMap>({})
   const [canon, setCanon] = useState<CanonFact[]>([])
-  const [takes, setTakes] = useState<Take[]>([])
+  const [recordings, setRecordings] = useState<Recording[]>([])
   const [queue, setQueue] = useState<PlayQueueItem[] | null>(null)
   const [queueStoryId, setQueueStoryId] = useState<number | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [cardErrors, setCardErrors] = useState<Record<number, string | null>>({})
   const [reloadKey, setReloadKey] = useState(0)
 
-  // Load saga list once
   useEffect(() => {
     let cancelled = false
     listSagas()
@@ -30,18 +37,14 @@ export function PlaybackLibrary() {
       .catch(err => {
         if (!cancelled) setError(err instanceof Error ? err.message : String(err))
       })
-    return () => {
-      cancelled = true
-    }
+    return () => { cancelled = true }
   }, [reloadKey])
 
-  // Load story workspace + canon + takes for the selected saga
   useEffect(() => {
     if (selectedSagaId == null) {
       setEpisodes([])
-      setSegmentMap({})
+      setLinks({})
       setCanon([])
-      setTakes([])
       setLoading(false)
       return
     }
@@ -51,19 +54,17 @@ export function PlaybackLibrary() {
 
     async function load() {
       try {
-        const [eps, canonFacts, takesList] = await Promise.all([
+        const [eps, canonFacts, recs] = await Promise.all([
           listEpisodes(sagaId),
           listCanon(sagaId),
-          listTakes(''),
+          listRecordings(''),
         ])
-        const segsPerEpisode = await Promise.all(
-          eps.map(e => listSegments(e.id).catch(() => [])),
-        )
+        const linkResults = await Promise.all(eps.map(e => listEpisodeRecordings(e.id).catch(() => [])))
         if (cancelled) return
         setEpisodes(eps)
-        setSegmentMap(Object.fromEntries(eps.map((e, i) => [e.id, segsPerEpisode[i]])))
         setCanon(canonFacts)
-        setTakes(takesList)
+        setRecordings(recs)
+        setLinks(Object.fromEntries(eps.map((e, i) => [e.id, linkResults[i]])))
         setError(null)
         setLoading(false)
       } catch (err) {
@@ -75,23 +76,23 @@ export function PlaybackLibrary() {
     }
 
     load()
-    return () => {
-      cancelled = true
-    }
+    return () => { cancelled = true }
   }, [selectedSagaId, reloadKey])
 
-  const takeTitles = useMemo(() => new Map(takes.map(t => [t.id, t.title])), [takes])
+  const recordingTitles = useMemo(
+    () => new Map(recordings.map(r => [r.id, r.title])),
+    [recordings],
+  )
 
   function buildStoryItems(episode: Episode): PlayQueueItem[] {
-    const segs = (segmentMap[episode.id] ?? [])
+    const linked = (links[episode.id] ?? [])
       .slice()
       .sort((a, b) => a.order_index - b.order_index)
-    const takeIds: number[] = []
-    for (const s of segs) {
-      if (s.take_id == null) continue
-      if (!takeIds.includes(s.take_id)) takeIds.push(s.take_id)
+    const ids: number[] = []
+    for (const link of linked) {
+      if (!ids.includes(link.take_id)) ids.push(link.take_id)
     }
-    return takeIds.map(id => ({ id, title: takeTitles.get(id) ?? `Take #${id}` }))
+    return ids.map(id => ({ id, title: recordingTitles.get(id) ?? `Recording #${id}` }))
   }
 
   function onPlayStory(episode: Episode) {
@@ -101,10 +102,22 @@ export function PlaybackLibrary() {
     setQueueStoryId(episode.id)
   }
 
-  function onPlayCanon(fact: CanonFact) {
-    if (!fact.source_take_id) return
-    setQueue([{ id: fact.source_take_id, title: takeTitles.get(fact.source_take_id) ?? `Take #${fact.source_take_id}` }])
+  function onPlayRecording(recordingId: number) {
+    const title = recordingTitles.get(recordingId) ?? `Recording #${recordingId}`
+    setQueue([{ id: recordingId, title }])
     setQueueStoryId(null)
+  }
+
+  function onRemoveRecording(episode: Episode, takeId: number) {
+    setCardErrors(prev => ({ ...prev, [episode.id]: null }))
+    removeEpisodeRecording(episode.id, takeId)
+      .then(() => {
+        setLinks(prev => ({
+          ...prev,
+          [episode.id]: (prev[episode.id] ?? []).filter(l => l.take_id !== takeId),
+        }))
+      })
+      .catch(err => setCardErrors(prev => ({ ...prev, [episode.id]: String(err?.message || err) })))
   }
 
   function handleEnded() {
@@ -114,6 +127,12 @@ export function PlaybackLibrary() {
 
   function handleStop() {
     setQueue(null)
+    setQueueStoryId(null)
+  }
+
+  function onPlayCanonFact(fact: CanonFact) {
+    if (!fact.source_take_id) return
+    setQueue([{ id: fact.source_take_id, title: recordingTitles.get(fact.source_take_id) ?? `Recording #${fact.source_take_id}` }])
     setQueueStoryId(null)
   }
 
@@ -136,7 +155,7 @@ export function PlaybackLibrary() {
           <div className="stack" style={{ flex: 1 }}>
             <label htmlFor="saga-select">Saga (canon)</label>
             <select id="saga-select" value={selectedSagaId ?? ''} onChange={e => setSelectedSagaId(Number(e.target.value) || null)} aria-label="Select saga">
-              <option value="">Select saga…</option>
+              <option key="__placeholder__" value="">Select saga…</option>
               {sagas.map(s => (
                 <option key={s.id} value={s.id}>{s.title}</option>
               ))}
@@ -156,13 +175,13 @@ export function PlaybackLibrary() {
                       <div>{fact.title}</div>
                       <div className="mono">{fact.fact}</div>
                       {fact.source_take_id != null && (
-                        <div className="mono">source take: #{fact.source_take_id}</div>
+                        <div className="mono">source recording: #{fact.source_take_id}</div>
                       )}
                     </div>
                     <div className="row" style={{ gap: 6, flex: '0 0 auto' }}>
                       <span className={`badge ${fact.status}`}>{fact.status}</span>
                       {fact.source_take_id != null && (
-                        <button type="button" onClick={() => onPlayCanon(fact)} aria-label={`Play source take for ${fact.title}`} title="Play source take">Play</button>
+                        <button type="button" onClick={() => onPlayCanonFact(fact)} aria-label={`Play source recording for ${fact.title}`} title="Play source recording">Play</button>
                       )}
                     </div>
                   </div>
@@ -176,11 +195,7 @@ export function PlaybackLibrary() {
         )}
       </section>
 
-      <AudioPlayer
-        queue={queue}
-        onEnded={handleEnded}
-        onStop={handleStop}
-      />
+      <AudioPlayer queue={queue} onEnded={handleEnded} onStop={handleStop} />
 
       {selectedSagaId == null ? (
         <p className="empty">Select a saga to play its stories.</p>
@@ -193,10 +208,7 @@ export function PlaybackLibrary() {
       ) : (
         <div className="story-cards">
           {sortedEpisodes.map(episode => {
-            const segs = (segmentMap[episode.id] ?? [])
-              .slice()
-              .sort((a, b) => a.order_index - b.order_index)
-            const takeBacked = new Set(segs.map(s => s.take_id).filter(id => id != null))
+            const episodeLinks = (links[episode.id] ?? []).slice().sort((a, b) => a.order_index - b.order_index)
             const items = buildStoryItems(episode)
             const isPlaying = queueStoryId === episode.id && queue != null
             return (
@@ -207,38 +219,46 @@ export function PlaybackLibrary() {
                       <span className="mono">{episode.order_index}: </span>{episode.title}
                     </h3>
                     <div className="mono">
-                      status:{episode.status}
+                      status: {episode.status}
                       {episode.summary ? ` · ${episode.summary}` : ''}
                     </div>
-                    <div className="mono">{segs.length} segment{segs.length === 1 ? '' : 's'} · {takeBacked.size} take{takeBacked.size === 1 ? '' : 's'}</div>
+                    <div className="mono">{episodeLinks.length} recording{episodeLinks.length === 1 ? '' : 's'}</div>
                   </div>
                   <button
                     type="button"
                     onClick={() => onPlayStory(episode)}
                     disabled={items.length === 0}
                     aria-label={`Play story ${episode.title}`}
-                    title={items.length === 0 ? 'This story has no take-backed segments' : `Play story ${episode.title}`}
+                    title={items.length === 0 ? 'This story has no recordings' : `Play story ${episode.title}`}
                     className={isPlaying ? 'play-btn-active' : undefined}
                   >
                     {isPlaying ? 'Playing…' : 'Play story'}
                   </button>
                 </div>
-                {segs.length > 0 ? (
-                  <ul className="story-segments" style={{ listStyle: 'none', margin: '10px 0 0', padding: 0 }}>
-                    {segs.map(seg => (
-                      <li key={seg.id} className="story-segment">
-                        <div style={{ minWidth: 0 }}>
-                          <div>{seg.text}</div>
-                          <div className="mono">
-                            {seg.take_id != null ? `take #${seg.take_id}` : 'manual'} · {seg.source}
+
+                {episodeLinks.length > 0 ? (
+                  <ul className="story-recordings" style={{ listStyle: 'none', margin: '10px 0 0', padding: 0 }}>
+                    {episodeLinks.map(link => {
+                      const title = recordingTitles.get(link.take_id) ?? `Recording #${link.take_id}`
+                      return (
+                        <li key={link.id} className="story-recording">
+                          <div style={{ minWidth: 0 }}>
+                            <div>{title}</div>
+                            <div className="mono">recording #{link.take_id}</div>
                           </div>
-                        </div>
-                      </li>
-                    ))}
+                          <div className="row" style={{ gap: 6 }}>
+                            <button type="button" onClick={() => onPlayRecording(link.take_id)} aria-label={`Play recording ${title}`}>Play</button>
+                            <button type="button" className="remove-btn" onClick={() => onRemoveRecording(episode, link.take_id)} aria-label={`Remove recording ${title} from ${episode.title}`} title="Remove from this story">Remove</button>
+                          </div>
+                        </li>
+                      )
+                    })}
                   </ul>
                 ) : (
-                  <p className="mono">No segments yet.</p>
+                  <p className="mono">No recordings linked yet.</p>
                 )}
+
+                {cardErrors[episode.id] && <p className="error" role="alert">{cardErrors[episode.id]}</p>}
               </article>
             )
           })}

@@ -48,7 +48,7 @@ describe('automatic stuck-job recovery', () => {
       if (url.startsWith('/api/takes')) payload = []
       if (url.startsWith('/api/workers')) payload = []
       if (url.startsWith('/api/yoto/auth/status')) {
-        payload = { client_id_configured: false, authenticated: false, access_token_expired: false, device_auth_pending: false }
+        payload = { client_id_configured: false, redirect_uri_configured: false, authenticated: false, access_token_expired: false, pkce_login_pending: false }
       }
       return new Response(JSON.stringify(payload), {
         status: 200,

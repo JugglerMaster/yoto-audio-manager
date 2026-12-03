@@ -1,8 +1,9 @@
 
 from sqlmodel import Session, delete, select
 
-from app.models.story import CanonFact, CanonFactEvent, Episode, Saga, StorySegment, utcnow
+from app.models.story import CanonFact, CanonFactEvent, Episode, EpisodeRecording, Saga, StorySegment, utcnow
 from app.models.suggestion import Suggestion
+from app.models.take import Take
 
 
 def create_saga(session: Session, title: str, description: str = "") -> Saga:
@@ -334,3 +335,55 @@ def accept_suggestion_as_canon(
     )
     session.refresh(fact)
     return fact
+
+
+def list_episode_recordings(session: Session, episode_id: int) -> list:
+    if not session.get(Episode, episode_id):
+        raise ValueError("Episode not found")
+    return session.exec(
+        select(EpisodeRecording)
+        .where(EpisodeRecording.episode_id == episode_id)
+        .order_by(EpisodeRecording.order_index.asc(), EpisodeRecording.id.asc())
+    ).all()
+
+
+def add_episode_recording(
+    session: Session,
+    episode_id: int,
+    take_id: int,
+    order_index: int | None = None,
+) -> EpisodeRecording:
+    if not session.get(Episode, episode_id):
+        raise ValueError("Episode not found")
+    if not session.get(Take, take_id):
+        raise ValueError("Recording not found")
+    existing = session.exec(
+        select(EpisodeRecording).where(
+            EpisodeRecording.episode_id == episode_id,
+            EpisodeRecording.take_id == take_id,
+        )
+    ).all()
+    if existing:
+        raise ValueError("Recording already linked to this story")
+    link = EpisodeRecording(episode_id=episode_id, take_id=take_id)
+    if order_index is None:
+        link.order_index = len(list_episode_recordings(session, episode_id))
+    else:
+        link.order_index = order_index
+    session.add(link)
+    session.commit()
+    session.refresh(link)
+    return link
+
+
+def remove_episode_recording(session: Session, episode_id: int, take_id: int) -> None:
+    link = session.exec(
+        select(EpisodeRecording).where(
+            EpisodeRecording.episode_id == episode_id,
+            EpisodeRecording.take_id == take_id,
+        )
+    ).all()
+    if not link:
+        raise ValueError("Recording not linked to this story")
+    session.delete(link[0])
+    session.commit()

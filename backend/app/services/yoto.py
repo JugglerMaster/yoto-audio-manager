@@ -7,15 +7,19 @@ the human UI can approve and publish it.
 from __future__ import annotations
 
 import json
+import secrets
+from base64 import urlsafe_b64encode
+from hashlib import sha256
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from urllib.parse import urlencode
 from typing import Any, Optional
 
 from sqlmodel import Session, select
 
 from app.config import settings
 from app.models.take import Take
-from app.models.yoto import YotoDeviceAuth, YotoPublication, YotoToken, utcnow
+from app.models.yoto import YotoPkceAuth, YotoPublication, YotoToken, utcnow
 from app.services.yoto_client import TokenResult, YotoClient, YotoError
 
 
@@ -65,63 +69,90 @@ def store_token(session: Session, token: TokenResult) -> YotoToken:
 
 def auth_status(session: Session) -> dict:
     row = session.get(YotoToken, 1)
-    pending = session.get(YotoDeviceAuth, 1)
+    pending = session.get(YotoPkceAuth, 1)
     expires = _utc(row.expires_at) if row else None
     return {
         "client_id_configured": bool(settings.yoto_client_id),
+        "redirect_uri_configured": bool(settings.yoto_redirect_uri),
         "authenticated": bool(row and row.refresh_token),
         "access_token_expires_at": expires.isoformat() if expires else None,
         "access_token_expired": bool(expires and expires <= utcnow()),
         "scope": row.scope if row else None,
-        "device_auth_pending": bool(pending),
-        "device_user_code": pending.user_code if pending else None,
-        "device_verification_uri": pending.verification_uri if pending else None,
+        "pkce_login_pending": bool(pending),
+        "pkce_login_expired": bool(pending and _utc(pending.expires_at) and _utc(pending.expires_at) < utcnow()),
     }
 
 
-def start_device_auth(session: Session, client: Optional[YotoClient] = None) -> dict:
+def _pkce_challenge(verifier: str) -> str:
+    return urlsafe_b64encode(sha256(verifier.encode("utf-8")).digest()).rstrip(b"=").decode("utf-8")
+
+
+def start_pkce_auth(session: Session, client: Optional[YotoClient] = None) -> dict:
+    """Start a browser-based PKCE authorization for the public client.
+
+    Generates a PKCE verifier/challenge and state, stores them in the single-row
+    pending-PKCE record, and returns the authorize URL for the browser to visit.
+    The token exchange happens later in the /auth/callback route.
+    """
     if not settings.yoto_client_id:
         raise YotoError("YOTO_CLIENT_ID must be configured")
-    response = _new_client(client).start_device_auth(
-        client_id=settings.yoto_client_id,
-        scope=settings.yoto_scope,
-        audience=settings.yoto_audience,
-    )
-    expires_in = int(response.get("expires_in") or 600)
-    pending = YotoDeviceAuth(
+    if not settings.yoto_redirect_uri:
+        raise YotoError("YOTO_REDIRECT_URI must be configured")
+    if not settings.yoto_redirect_uri.startswith("https://"):
+        raise YotoError("YOTO_REDIRECT_URI must use https:// (registered in the Yoto dashboard)")
+    verifier = secrets.token_urlsafe(32)
+    challenge = _pkce_challenge(verifier)
+    state = secrets.token_urlsafe(32)
+    expires_in = 600
+    existing = session.get(YotoPkceAuth, 1)
+    if existing:
+        session.delete(existing)
+    pending = YotoPkceAuth(
         id=1,
-        device_code=response["device_code"],
-        user_code=response["user_code"],
-        verification_uri=response["verification_uri"],
-        verification_uri_complete=response.get("verification_uri_complete"),
-        interval=max(1, int(response.get("interval") or 5)),
+        code_verifier=verifier,
+        state=state,
+        redirect_uri=settings.yoto_redirect_uri,
         expires_at=utcnow() + timedelta(seconds=expires_in),
         updated_at=utcnow(),
     )
     session.add(pending)
     session.commit()
     session.refresh(pending)
+    params = {
+        "audience": settings.yoto_audience,
+        "scope": settings.yoto_scope,
+        "response_type": "code",
+        "client_id": settings.yoto_client_id,
+        "code_challenge": challenge,
+        "code_challenge_method": "S256",
+        "redirect_uri": settings.yoto_redirect_uri,
+        "state": state,
+    }
+    authorization_url = f"{settings.yoto_login_base.rstrip('/')}/authorize?{urlencode(params)}"
     return {
-        "user_code": pending.user_code,
-        "verification_uri": pending.verification_uri,
-        "verification_uri_complete": pending.verification_uri_complete,
+        "authorization_url": authorization_url,
+        "redirect_uri": settings.yoto_redirect_uri,
         "expires_at": pending.expires_at.isoformat(),
-        "interval": pending.interval,
     }
 
 
-def complete_device_auth(session: Session, client: Optional[YotoClient] = None) -> dict:
-    pending = session.get(YotoDeviceAuth, 1)
+def complete_pkce_auth(session: Session, code: str, state: str, client: Optional[YotoClient] = None) -> dict:
+    pending = session.get(YotoPkceAuth, 1)
     if not pending:
-        raise YotoError("No pending Yoto device authorization")
+        raise YotoError("No pending Yoto PKCE authorization")
+    if not code:
+        raise YotoError("code is missing")
+    if state != pending.state:
+        raise YotoError("state mismatch")
     if _utc(pending.expires_at) and _utc(pending.expires_at) < utcnow():
         session.delete(pending)
         session.commit()
-        raise YotoError("Yoto device authorization expired; start again")
-    token = _new_client(client).exchange_device_code(
+        raise YotoError("Yoto PKCE authorization expired; start again")
+    token = _new_client(client).exchange_code(
         client_id=settings.yoto_client_id,
-        device_code=pending.device_code,
-        client_secret=settings.yoto_client_secret,
+        code=code,
+        code_verifier=pending.code_verifier,
+        redirect_uri=pending.redirect_uri,
     )
     store_token(session, token)
     session.delete(pending)

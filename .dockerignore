@@ -6,6 +6,7 @@ frontend/node_modules
 frontend/dist
 data
 .env
+config/
 backend/yoto_audio_manager.egg-info
 helper/yoto_helper.egg-info
 .pytest_cache
