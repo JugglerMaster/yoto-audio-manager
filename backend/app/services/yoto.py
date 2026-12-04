@@ -17,7 +17,7 @@ from typing import Any, Optional
 
 from sqlmodel import Session, select
 
-from app.config import settings
+from app.config import refresh_settings, settings
 from app.models.take import Take
 from app.models.yoto import YotoPkceAuth, YotoPublication, YotoToken, utcnow
 from app.services.yoto_client import TokenResult, YotoClient, YotoError
@@ -68,6 +68,7 @@ def store_token(session: Session, token: TokenResult) -> YotoToken:
 
 
 def auth_status(session: Session) -> dict:
+    refresh_settings()
     row = session.get(YotoToken, 1)
     pending = session.get(YotoPkceAuth, 1)
     expires = _utc(row.expires_at) if row else None
@@ -94,6 +95,7 @@ def start_pkce_auth(session: Session, client: Optional[YotoClient] = None) -> di
     pending-PKCE record, and returns the authorize URL for the browser to visit.
     The token exchange happens later in the /auth/callback route.
     """
+    refresh_settings()
     if not settings.yoto_client_id:
         raise YotoError("YOTO_CLIENT_ID must be configured")
     if not settings.yoto_redirect_uri:
@@ -163,6 +165,7 @@ def complete_pkce_auth(session: Session, code: str, state: str, client: Optional
 def set_refresh_token(session: Session, refresh_token: str, client: Optional[YotoClient] = None) -> dict:
     if not refresh_token.strip():
         raise YotoError("refresh_token is required")
+    refresh_settings()
     if not settings.yoto_client_id:
         raise YotoError("YOTO_CLIENT_ID must be configured")
     token = _new_client(client).refresh_access_token(

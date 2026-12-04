@@ -46,3 +46,37 @@ class Settings(BaseSettings):
 
 
 settings = Settings()
+
+def resolve_env_file():
+    """
+    Resolve the env file to read/write. Pydantic binds env_file at import time, so
+    callers that need the file fresh (e.g. PKCE flow) refresh via refresh_settings().
+
+    In the Docker deployment a bind-mounted `config/.env` (mounted at /app/config/.env)
+    takes precedence; local dev falls back to the repo-root `.env`.
+    """
+    from pathlib import Path as _Path
+    mounted = _Path.cwd() / "config" / ".env"
+    if mounted.exists():
+        return mounted
+    return _Path.cwd() / ".env"
+
+
+def refresh_settings() -> None:
+    """Re-read the current .env and update the singleton settings in place.
+
+    Called at the top of functions that need live config (PKCE flow, auth status),
+    since the in-process settings singleton is only loaded once at import.
+    """
+    from pathlib import Path as _Path
+    path = resolve_env_file()
+    if not path.exists():
+        return
+    fresh = Settings(_env_file=str(path))
+    settings.yoto_client_id = fresh.yoto_client_id
+    settings.yoto_client_secret = fresh.yoto_client_secret
+    settings.yoto_redirect_uri = fresh.yoto_redirect_uri
+    settings.yoto_login_base = fresh.yoto_login_base
+    settings.yoto_api_base = fresh.yoto_api_base
+    settings.yoto_audience = fresh.yoto_audience
+    settings.yoto_scope = fresh.yoto_scope

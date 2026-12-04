@@ -170,7 +170,7 @@ def write_env_file(req: EnvFileRequest, _ui: None = Depends(require_ui_auth)):
         "exists": True,
         "action": action,
         "yoto_client_id_set": True,
-        "yoto_client_secret_set": bool(req.client_secret or bool(settings.yoto_client_secret)),
+        "yoto_client_secret_set": bool(settings.yoto_client_secret),
         "yoto_redirect_uri_set": bool(settings.yoto_redirect_uri),
         "restart_required": False,
         "message": (

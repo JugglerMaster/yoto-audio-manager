@@ -214,7 +214,7 @@ class Scheduler:
             api_base=settings.yoto_api_base,
         )
 
-    def run_schedule(self, schedule: Schedule) -> ScheduleRun:
+    def run_schedule(self, schedule: Schedule, now: Optional[datetime] = None) -> ScheduleRun:
         token = get_access_token(self.session, self.client)
         try:
             devices = json.loads(schedule.devices_json or "[]")
@@ -255,7 +255,7 @@ class Scheduler:
         self.session.refresh(run)
         # Mark the day as fired even if some devices failed: failed runs are audited, not re-run.
         if schedule.id:
-            schedule.last_run_date = _today_local(schedule)
+            schedule.last_run_date = _today_local(schedule, now)
             schedule.updated_at = utcnow()
             self.session.add(schedule)
             self.session.commit()
@@ -271,7 +271,7 @@ class Scheduler:
             if schedule.last_run_date == today:
                 continue
             try:
-                runs.append(self.run_schedule(schedule))
+                runs.append(self.run_schedule(schedule, now))
             except Exception:
                 continue  # failing one schedule must not block the others
         return runs

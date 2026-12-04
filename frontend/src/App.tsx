@@ -639,8 +639,14 @@ export function App() {
           <div className="stack">
             <h3>Credentials — public client</h3>
             <p className="mono">This app authenticates with a <strong>public</strong> client via the browser-based PKCE flow (redirects the browser to Yoto and back). No secret is used — the dashboard shows Client Secret as “not in use with public clients” — only the client ID and the callback URL.</p>
-            <input type="password" value={envClientId} onChange={e => setEnvClientId(e.target.value)} placeholder="YOTO_CLIENT_ID" autoComplete="off" />
-            <input value={envRedirectUri} onChange={e => setEnvRedirectUri(e.target.value)} placeholder="YOTO_REDIRECT_URI (https, registered in dashboard)" autoComplete="off" />
+            <input type="password" className="env-field" value={envClientId} onChange={e => setEnvClientId(e.target.value)} placeholder="YOTO_CLIENT_ID" autoComplete="off" />
+            <p className={`field-status ${envStatus?.yoto_client_id_set ? 'ok' : 'bad'}`}>
+              {envStatus?.yoto_client_id_set ? 'Client ID configured.' : 'Client ID not configured.'}
+            </p>
+            <input className="env-field" value={envRedirectUri} onChange={e => setEnvRedirectUri(e.target.value)} placeholder="YOTO_REDIRECT_URI (https, registered in dashboard)" autoComplete="off" />
+            <p className={`field-status ${envStatus?.yoto_redirect_uri_set ? 'ok' : 'bad'}`}>
+              {envStatus?.yoto_redirect_uri_set ? 'Callback URL configured.' : 'Callback URL not configured — register https://…/auth/callback in the Yoto dashboard.'}
+            </p>
             <button disabled={envBusy || !envClientId.trim()} onClick={async () => {
               setEnvBusy(true)
               try {
@@ -651,10 +657,6 @@ export function App() {
                 await refreshCurrent()
               } catch (e) { setStatus(String(e)) } finally { setEnvBusy(false) }
             }}>{envBusy ? 'Writing…' : 'Write .env'}</button>
-            <p>
-              {envStatus?.yoto_client_id_set ? 'Client ID configured.' : 'Client ID not configured.'}
-              {envStatus?.yoto_redirect_uri_set ? ' · Callback URL configured.' : ' · Callback URL not configured — register https://…/auth/callback in the Yoto dashboard.'}
-            </p>
           </div>
           <div className="stack">
             <h3>Where to put it</h3>
